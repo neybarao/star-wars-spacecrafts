@@ -1,6 +1,6 @@
 # Starship Archive
 
-Experimento independente de fã: um atlas visual das naves de Star Wars. Esta primeira publicação valida o pipeline e traz uma ilustração esquemática da Millennium Falcon e o índice das 18 entradas planejadas. O visualizador 3D ainda não faz parte desta versão.
+Experimento independente de fã: um atlas visual das naves de Star Wars. A versão atual inclui um modelo 3D procedural de estudo da Millennium Falcon, cinco pontos de inspeção e o índice das 18 entradas planejadas. Quando WebGL 2 não estiver disponível, a ilustração e o índice de peças continuam utilizáveis.
 
 - Desenvolvimento: npm ci && npm run dev
 - Build de produção: npm run build

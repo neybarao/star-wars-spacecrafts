@@ -1,0 +1,167 @@
+import * as T from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { buildFalcon, points } from './falcon-model.js';
+
+export function mountFalcon() {
+  const stage=document.querySelector('[data-falcon-stage]'), overlay=stage.querySelector('.falcon-markers');
+  const status=document.querySelector('#falcon-status'), controlsBar=document.querySelector('.falcon-controls');
+  const list=document.querySelector('.part-list'), partPanel=document.querySelector('.part-panel');
+  const title=document.querySelector('#part-title'), copy=document.querySelector('#part-copy'), label=document.querySelector('#part-label');
+  const reduced=matchMedia('(prefers-reduced-motion: reduce)');
+  const markers=[], buttons=[];
+  let active=-1, focus=null, standby=null, stageVisible=true, go=null;
+  const initial=()=>{
+    partPanel.classList.remove('is-active');
+    label.textContent='Arquivo / 001';
+    title.textContent='Cinco partes para inspecionar';
+    copy.textContent='Selecione um ponto no modelo ou escolha uma parte na lista.';
+    for(const el of [...buttons,...markers])el.setAttribute('aria-pressed','false');
+  };
+  const choose=(index)=>{
+    if(active===index){clear(true);return;}
+    if(active===-1 && standby)standby();
+    active=index;
+    const data=points[index];
+    label.textContent=String(index+1).padStart(2,'0')+' / '+String(points.length).padStart(2,'0');
+    partPanel.classList.add('is-active');
+    title.textContent=data.title;
+    copy.textContent=data.body;
+    buttons.forEach((el,i)=>el.setAttribute('aria-pressed',String(i===index)));
+    markers.forEach((el,i)=>el.setAttribute('aria-pressed',String(i===index)));
+    if(focus)focus(index);
+  };
+  let restore=null;
+  function clear(returnToPrevious=false){
+    if(active===-1)return;
+    active=-1;initial();if(returnToPrevious&&restore)restore();
+  }
+  points.forEach((p,i)=>{
+    const el=document.createElement('button');el.type='button';el.textContent=p.title;
+    el.setAttribute('aria-controls',partPanel.id='falcon-part-details');
+    el.addEventListener('click',()=>choose(i));buttons.push(el);list.append(el);
+  });
+  initial();
+  let renderer;
+  try {
+    renderer=new T.WebGLRenderer({antialias:true,powerPreference:'high-performance',alpha:true});
+  } catch {
+    status.textContent='WebGL 2 indisponível. Explore as partes na lista abaixo.';
+    return;
+  }
+  renderer.setPixelRatio(Math.min(devicePixelRatio,1.65));
+  renderer.outputColorSpace=T.SRGBColorSpace;
+  renderer.toneMapping=T.ACESFilmicToneMapping;
+  renderer.toneMappingExposure=1.07;
+  renderer.domElement.tabIndex=0;
+  renderer.domElement.setAttribute('aria-label','Visor 3D da Millennium Falcon. Use as setas para girar.');
+  stage.prepend(renderer.domElement);
+  const camera=new T.PerspectiveCamera(34,1,.1,100);
+  const scene=new T.Scene();
+  const ship=buildFalcon();scene.add(ship);
+  scene.add(new T.HemisphereLight(0xbfd6f2,0x59463b,1.53));
+  const key=new T.DirectionalLight(0xe7efff,2.65);key.position.set(3,8,5);scene.add(key);
+  const rim=new T.DirectionalLight(0xffbd79,1.65);rim.position.set(-5,3,-5);scene.add(rim);
+  const fill=new T.DirectionalLight(0x8dbaff,1.15);fill.position.set(2,-5,-3);scene.add(fill);
+  const orbit=new OrbitControls(camera,renderer.domElement);
+  orbit.enablePan=false;orbit.minDistance=4;orbit.maxDistance=34;
+  const homeView=new T.Vector3(10,11,13), homeTarget=new T.Vector3(.18,0,.52);
+  const mobile=matchMedia('(max-width: 720px)');
+  const home=()=>homeView.clone().sub(homeTarget).multiplyScalar(mobile.matches?1.2:1.02).add(homeTarget);
+  camera.position.copy(home());orbit.target.copy(homeTarget);orbit.update();
+  renderer.domElement.addEventListener('wheel',e=>{
+    if(document.activeElement!==renderer.domElement)e.stopImmediatePropagation();
+  },{capture:true,passive:true});
+  orbit.addEventListener('start',()=>{go=null;});
+  const anchorVectors=points.map(p=>new T.Vector3(...p.anchor));
+  points.forEach((p,i)=>{
+    const el=document.createElement('button');el.type='button';el.className='hotspot';
+    el.textContent=String(i+1).padStart(2,'0');el.title=p.title;
+    el.setAttribute('aria-label',p.title);el.setAttribute('aria-pressed','false');
+    el.addEventListener('click',()=>choose(i));overlay.append(el);markers.push(el);
+    el.addEventListener('blur',()=>schedule());
+  });
+  const move=(p,t)=>{
+    if(reduced.matches){go=null;camera.position.copy(p);orbit.target.copy(t);orbit.update();}
+    else go={from:camera.position.clone(),targetFrom:orbit.target.clone(),p,t,start:performance.now()};
+    schedule();
+  };
+  focus=i=>{
+    const a=anchorVectors[i];
+    const offset=new T.Vector3(...points[i].offset).multiplyScalar(mobile.matches?1.3:1.08);
+    move(a.clone().add(offset),a.clone().multiplyScalar(.84));
+  };
+  let prior=null;
+  standby=()=>{prior=[camera.position.clone(),orbit.target.clone()];};
+  restore=()=>{if(prior)move(...prior);};
+  const zoom=factor=>{
+    const direction=camera.position.clone().sub(orbit.target);
+    direction.setLength(T.MathUtils.clamp(direction.length()*factor,orbit.minDistance,orbit.maxDistance));
+    move(orbit.target.clone().add(direction),orbit.target.clone());
+  };
+  controlsBar.addEventListener('click',e=>{
+    const action=e.target.closest('[data-view]')?.dataset.view;
+    if(action==='in')zoom(.83);
+    if(action==='out')zoom(1.2);
+    if(action==='reset'){clear();move(home(),homeTarget.clone());}
+  });
+  const keyListener=e=>{
+    if(e.key==='Escape'&&active!==-1){e.preventDefault();clear(true);return;}
+    if(e.target!==renderer.domElement)return;
+    const steps={ArrowLeft:[-.16,0],ArrowRight:[.16,0],ArrowUp:[0,-.14],ArrowDown:[0,.14]};
+    if(!steps[e.key])return;
+    e.preventDefault();
+    const [theta,phi]=steps[e.key], dir=camera.position.clone().sub(orbit.target);
+    const s=new T.Spherical().setFromVector3(dir);
+    s.theta+=theta;s.phi+=phi;s.makeSafe();
+    move(orbit.target.clone().add(new T.Vector3().setFromSpherical(s)),orbit.target.clone());
+  };
+  stage.closest('main').addEventListener('keydown',keyListener);
+  const ray=new T.Raycaster(), dir=new T.Vector3(), projected=new T.Vector3();
+  // Test visibility only against substantial hull pieces, not tiny detailing.
+  const blockers=ship.children.filter(x=>['LatheGeometry','ExtrudeGeometry'].includes(x.geometry.type));
+  scene.updateMatrixWorld(true);
+  function layoutMarkers(){
+    const w=stage.clientWidth,h=stage.clientHeight;
+    markers.forEach((el,i)=>{
+      const p=anchorVectors[i],distance=dir.copy(p).sub(camera.position).length();
+      ray.set(camera.position,dir.normalize());
+      const hit=ray.intersectObjects(blockers,false)[0];
+      projected.copy(p).project(camera);
+      const clipped=projected.z>1||projected.z<-1||Math.abs(projected.x)>.92||Math.abs(projected.y)>.89;
+      const hidden=clipped||Boolean(hit&&hit.distance<distance-.19);
+      el.hidden=hidden&&el!==document.activeElement;
+      el.style.left=((projected.x*.5+.5)*w)+'px';
+      el.style.top=((.5-projected.y*.5)*h)+'px';
+    });
+  }
+  let queued=0,lost=false;
+  function render(time){
+    queued=0;if(lost||!stageVisible)return;
+    if(go){
+      const progress=Math.min(1,(time-go.start)/360), eased=1-Math.pow(1-Math.max(0,progress),3);
+      camera.position.lerpVectors(go.from,go.p,eased);
+      orbit.target.lerpVectors(go.targetFrom,go.t,eased);orbit.update();
+      if(progress>=1)go=null;
+    }
+    renderer.render(scene,camera);layoutMarkers();
+    if(go)schedule();
+  }
+  function schedule(){if(!queued&&!lost&&stageVisible)queued=requestAnimationFrame(render);}
+  orbit.addEventListener('change',schedule);
+  const resize=()=>{
+    const w=stage.clientWidth,h=stage.clientHeight;
+    if(!w||!h)return;
+    camera.aspect=w/h;camera.updateProjectionMatrix();renderer.setSize(w,h,false);schedule();
+  };
+  new ResizeObserver(resize).observe(stage);
+  new IntersectionObserver(([entry])=>{stageVisible=entry.isIntersecting;if(stageVisible)schedule();}).observe(stage);
+  renderer.domElement.addEventListener('webglcontextlost',e=>{
+    e.preventDefault();lost=true;stage.classList.remove('has-3d');controlsBar.hidden=true;
+    status.textContent='O visor perdeu a conexão gráfica. Você ainda pode explorar as partes pela lista.';
+  });
+  renderer.domElement.addEventListener('webglcontextrestored',()=>{
+    lost=false;stage.classList.add('has-3d');controlsBar.hidden=false;setInstructions();resize();schedule();
+  });
+  function setInstructions(){status.textContent='Modelo de estudo · Arraste para girar · Selecione um ponto para inspecionar';}
+  stage.classList.add('has-3d');controlsBar.hidden=false;setInstructions();resize();schedule();
+}

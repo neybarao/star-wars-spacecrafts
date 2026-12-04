@@ -5,3 +5,26 @@
 .plate{min-width:0;margin:0;border:1px solid var(--line);background:radial-gradient(ellipse at 50% 40%,#212732,var(--panel) 72%);padding:clamp(.7rem,2vw,1.5rem)}.plate svg{display:block;width:100%;height:auto;max-height:29rem}.plate-top{display:flex;justify-content:space-between;gap:.5rem;color:var(--muted)}.plate figcaption{color:var(--muted);border-top:1px solid var(--line);padding-top:.8rem}.plate figcaption span{color:var(--amber)}
 .catalog{border-top:1px solid var(--line);padding-block:3rem 5rem}.catalog h2{font-size:clamp(2rem,5vw,3.6rem);letter-spacing:-.065em;margin:.25em 0}.catalog h3{font-size:1rem}.catalog-note{margin:0 0 2rem}#catalog-groups{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2rem 3rem}.catalog ul{margin:0;padding:0;list-style:none}.catalog li{display:flex;justify-content:space-between;align-items:baseline;gap:.75rem;padding:.8rem 0;border-top:1px solid var(--line)}.catalog li span{color:var(--amber);flex-shrink:0}footer{padding-block:1.25rem 2.5rem;font-size:.8rem;color:var(--muted);display:flex;gap:1rem;justify-content:space-between;border-top:1px solid var(--line)}
 @media(max-width:720px){.frame{width:calc(100% - 2rem)}.hero,#catalog-groups{grid-template-columns:1fr}.hero{gap:2rem}.masthead{min-height:62px}footer{flex-wrap:wrap}}
+
+.falcon-stage{position:relative;display:grid;place-items:center;aspect-ratio:1.24;isolation:isolate;overflow:hidden;background:radial-gradient(ellipse at 48% 37%,#232a34,transparent 67%)}
+.plate .falcon-poster{max-height:none}.falcon-stage canvas,.falcon-markers{position:absolute;inset:0;width:100%;height:100%}
+.falcon-stage canvas{opacity:0;pointer-events:none}.has-3d canvas{opacity:1;pointer-events:auto;cursor:grab}.has-3d canvas:active{cursor:grabbing}
+.has-3d .falcon-poster{visibility:hidden}.falcon-markers{pointer-events:none;display:none}.has-3d .falcon-markers{display:block}
+.falcon-markers .hotspot{pointer-events:auto;position:absolute;transform:translate(-50%,-50%);display:grid;place-items:center;width:44px;height:44px;padding:0;border:0;background:transparent;color:var(--ink);font:650 .66rem ui-monospace,monospace;isolation:isolate;text-shadow:0 1px 3px #090b0f}
+.hotspot::before{content:"";position:absolute;inset:7px;border-radius:50%;border:1px solid var(--amber);background:#171610e8;z-index:-1}
+.hotspot[hidden],.falcon-controls[hidden]{display:none}.hotspot[aria-pressed=true]::before,.hotspot:hover::before{background:var(--amber)}.hotspot[aria-pressed=true],.hotspot:hover{color:#17110b;text-shadow:none}
+.falcon-controls{display:flex;flex-wrap:wrap;gap:.45rem;margin-top:.8rem}
+.falcon-controls button,.part-list button{background:#13161c;color:var(--ink);border:1px solid var(--line);border-radius:2px;min-height:44px;padding:.5rem .85rem;font:inherit;font-size:.84rem;cursor:pointer}
+.falcon-controls button:hover,.part-list button:hover,.part-list button[aria-pressed=true]{border-color:var(--amber);color:var(--amber)}
+button:focus-visible,.falcon-stage canvas:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+.falcon-stage canvas:focus-visible{outline-offset:-3px}
+.inspection{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,.8fr);gap:2rem 4rem;align-items:center;border-top:1px solid var(--line);padding-block:2rem 3rem}
+.inspection h2{font-size:clamp(1.75rem,4vw,3rem);margin:.2em 0 .5em;letter-spacing:-.06em}
+.part-list{display:flex;gap:.45rem;flex-wrap:wrap}.part-panel{min-height:9.7rem;border-left:1px solid var(--amber);padding:0 0 0 1.4rem}
+.part-panel h3{margin:.1rem 0 .5rem;font-size:1.25rem}.part-panel #part-copy{color:var(--muted);line-height:1.52;margin:.25rem 0}
+@media(max-width:720px){.inspection{grid-template-columns:1fr}.part-panel{min-height:8rem}.falcon-stage{aspect-ratio:1.07}}
+.plate .part-panel{min-height:0;border-left:0;border-top:1px solid var(--line);padding:.75rem 0 0;margin-top:.75rem}
+.plate .part-panel:not(.is-active){position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.plate .part-panel .eyebrow{margin:.1rem 0 .4rem}
+.inspection{display:block}
+@media(min-width:721px) and (max-height:900px){.hero{padding-block:clamp(1.5rem,5vh,3.5rem)}.falcon-stage{max-height:53vh}}

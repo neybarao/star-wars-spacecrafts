@@ -29,3 +29,10 @@ for (const [title, ships] of groups) {
   group.append(heading, list);
   catalog.append(group);
 }
+
+const status = document.querySelector('#falcon-status');
+import('./falcon-viewer.js')
+  .then(({ mountFalcon }) => mountFalcon())
+  .catch(() => {
+    status.textContent = 'Não foi possível carregar o 3D. A ilustração continua disponível.';
+  });
