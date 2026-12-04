@@ -13,11 +13,15 @@
       <nav class="archive-nav" aria-label="Navegação do arquivo"><a href="#nave">Visor</a><a href="#chronicle-title">História</a><a href="#indice">Índice <span aria-hidden="true">↗</span></a></nav>
     </header>
     <main class="frame">
-      <div class="system-rail" aria-label="Identificação do registro"><span><i aria-hidden="true"></i> Ficha 001 / 018</span><span>Universo / Star Wars</span><span>Registro externo · Episódio IV</span></div>
+      <div class="system-rail" aria-label="Identificação do registro"><span><i aria-hidden="true"></i> Ficha 001 / 018</span><nav class="ship-switch" aria-label="Naves disponíveis em 3D">
+        <a href="./" data-ship-id="">Falcon</a>
+        <a href="?nave=x-wing" data-ship-id="x-wing">X-wing</a>
+        <a href="?nave=tie-fighter" data-ship-id="tie-fighter">TIE Fighter</a>
+      </nav><span>Registro externo · Episódio IV</span></div>
       <section class="hero" id="nave" aria-labelledby="falcon-title">
         <div class="intro">
           <p class="eyebrow dossier-label"><span aria-hidden="true">▰▰</span> Arquivo de bordo / 001</p>
-          <h1 id="falcon-title">Millennium<br>Falcon<span>.</span></h1>
+          <h1 id="falcon-title">Millennium <br>Falcon<span>.</span></h1>
           <p class="lede">Um cargueiro modificado que ganhou um lugar na história da Aliança Rebelde.</p>
           <dl class="stats">
             <div><dt>Classe</dt><dd>YT-1300</dd></div>
@@ -54,6 +58,7 @@
             <button type="button" data-view="reset">Restaurar vista</button>
             <button type="button" data-view="top">De cima</button>
             <button type="button" data-view="rear">Pela traseira</button>
+            <button type="button" data-view="fullscreen" hidden aria-pressed="false">Tela cheia</button>
           </div>
         <div class="part-panel">
           <p class="eyebrow" id="part-label">01 / 05</p>
@@ -85,7 +90,7 @@
       <section class="catalog" id="indice" aria-labelledby="catalog-title">
         <p class="eyebrow section-index">03 / Catálogo de naves</p>
         <h2 id="catalog-title">Índice de naves</h2>
-        <p class="catalog-note">18 entradas no índice. A Millennium Falcon já pode ser explorada em 3D.</p>
+        <p class="catalog-note">18 entradas no índice. Explore a Millennium Falcon, o X-wing e o TIE Fighter em 3D.</p>
         <div id="catalog-groups"></div>
       </section>
     </main>

@@ -1,19 +1,26 @@
 import * as T from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { buildFalcon, points } from './falcon-model.js';
+import { buildFalcon, points as falconPoints } from './falcon-model.js';
 
-export function mountFalcon() {
+export async function mountFalcon(meta=null) {
+  let buildModel=buildFalcon,points=falconPoints;
+  if(meta){
+    const fighters=await import('./fighter-models.js');
+    [buildModel,points]=meta.id==='x-wing'?[fighters.buildXWing,fighters.xWingPoints]:[fighters.buildTIE,fighters.tiePoints];
+  }
+  const shipName=meta?.name??'Millennium Falcon';
   const stage=document.querySelector('[data-falcon-stage]'), overlay=stage.querySelector('.falcon-markers');
   const status=document.querySelector('#falcon-status'), controlsBar=document.querySelector('.falcon-controls');
   const list=document.querySelector('.part-list'), partPanel=document.querySelector('.part-panel');
   const title=document.querySelector('#part-title'), copy=document.querySelector('#part-copy'), label=document.querySelector('#part-label');
+  list.setAttribute('aria-label','Partes: '+shipName);
   const reduced=matchMedia('(prefers-reduced-motion: reduce)');
   const markers=[], buttons=[];
   let active=-1, focus=null, standby=null, stageVisible=true, go=null;
   const initial=()=>{
     partPanel.classList.remove('is-active');
-    label.textContent='Arquivo / 001';
-    title.textContent='Cinco partes para inspecionar';
+    label.textContent='Arquivo / '+(meta?.serial??'001');
+    title.textContent=points.length+' partes para inspecionar';
     copy.textContent='Selecione um ponto no modelo ou escolha uma parte na lista.';
     for(const el of [...buttons,...markers])el.setAttribute('aria-pressed','false');
   };
@@ -43,7 +50,7 @@ export function mountFalcon() {
   initial();
   let renderer;
   try {
-    renderer=new T.WebGLRenderer({antialias:true,powerPreference:'high-performance',alpha:true});
+    renderer=new T.WebGLRenderer({antialias:true,powerPreference:'high-performance',alpha:true,preserveDrawingBuffer:true});
   } catch {
     status.textContent='WebGL 2 indisponível. Explore as partes na lista abaixo.';
     return;
@@ -53,11 +60,11 @@ export function mountFalcon() {
   renderer.toneMapping=T.ACESFilmicToneMapping;
   renderer.toneMappingExposure=1.07;
   renderer.domElement.tabIndex=0;
-  renderer.domElement.setAttribute('aria-label','Visor 3D da Millennium Falcon. Use as setas para girar.');
+  renderer.domElement.setAttribute('aria-label','Visor 3D: '+shipName+'. Use as setas para girar.');
   stage.prepend(renderer.domElement);
   const camera=new T.PerspectiveCamera(34,1,.1,100);
   const scene=new T.Scene();
-  const ship=buildFalcon();scene.add(ship);
+  const ship=buildModel();scene.add(ship);
   scene.add(new T.HemisphereLight(0xbfd6f2,0x59463b,1.53));
   const key=new T.DirectionalLight(0xe7efff,2.65);key.position.set(3,8,5);scene.add(key);
   const rim=new T.DirectionalLight(0xffbd79,2.1);rim.position.set(-5,3,-5);scene.add(rim);
@@ -65,9 +72,11 @@ export function mountFalcon() {
   const engineLight=new T.PointLight(0x50aaff,13,4.2,2);engineLight.position.set(0,-.13,-3.81);scene.add(engineLight);
   const orbit=new OrbitControls(camera,renderer.domElement);
   orbit.enablePan=false;orbit.minDistance=4;orbit.maxDistance=34;
-  const homeView=new T.Vector3(10,11,13), homeTarget=new T.Vector3(.18,0,.52);
+  const homeView=new T.Vector3(...(meta?.home??[10,9,13])), homeTarget=new T.Vector3(...(meta?.target??[.18,0,.52]));
   const mobile=matchMedia('(max-width: 720px)');
-  const home=()=>homeView.clone().sub(homeTarget).multiplyScalar(mobile.matches?1.2:1.02).add(homeTarget);
+  const hero=stage.closest('.hero');
+  const fullButton=controlsBar.querySelector('[data-view="fullscreen"]');
+  const home=()=>homeView.clone().sub(homeTarget).multiplyScalar(mobile.matches?Math.max(1.16,Math.min(1.55,.84/Math.max(.5,stage.clientWidth/stage.clientHeight))):.77).add(homeTarget);
   camera.position.copy(home());orbit.target.copy(homeTarget);orbit.update();
   renderer.domElement.addEventListener('wheel',e=>{
     if(document.activeElement!==renderer.domElement)e.stopImmediatePropagation();
@@ -101,6 +110,10 @@ export function mountFalcon() {
   };
   controlsBar.addEventListener('click',e=>{
     const action=e.target.closest('[data-view]')?.dataset.view;
+    if(action==='fullscreen'){
+      const op=document.fullscreenElement?document.exitFullscreen?.():hero.requestFullscreen?.();
+      op?.catch(()=>{status.textContent='O navegador não abriu a tela cheia. O visor continua disponível nesta página.';});
+    }
     if(action==='in')zoom(.83);
     if(action==='out')zoom(1.2);
     if(action==='reset'){clear();move(home(),homeTarget.clone());}
@@ -126,7 +139,8 @@ export function mountFalcon() {
   stage.closest('main').addEventListener('keydown',keyListener);
   const ray=new T.Raycaster(), dir=new T.Vector3(), projected=new T.Vector3();
   // Test visibility only against substantial hull pieces, not tiny detailing.
-  const blockers=ship.children.filter(x=>['LatheGeometry','ExtrudeGeometry'].includes(x.geometry.type));
+  const blockers=[];
+  ship.traverse(x=>{if(x.isMesh&&['LatheGeometry','ExtrudeGeometry','SphereGeometry'].includes(x.geometry.type))blockers.push(x);});
   scene.updateMatrixWorld(true);
   function layoutMarkers(){
     const w=stage.clientWidth,h=stage.clientHeight;
@@ -159,7 +173,9 @@ export function mountFalcon() {
   const resize=()=>{
     const w=stage.clientWidth,h=stage.clientHeight;
     if(!w||!h)return;
-    camera.aspect=w/h;camera.updateProjectionMatrix();renderer.setSize(w,h,false);schedule();
+    camera.aspect=w/h;
+    camera.setViewOffset(w,h,mobile.matches?0:-Math.round(w*.15),-Math.round(h*(mobile.matches?.043:.015)),w,h);
+    renderer.setSize(w,h,false);schedule();
   };
   new ResizeObserver(resize).observe(stage);
   new IntersectionObserver(([entry])=>{stageVisible=entry.isIntersecting;if(stageVisible)schedule();}).observe(stage);
@@ -171,5 +187,11 @@ export function mountFalcon() {
     lost=false;stage.classList.add('has-3d');controlsBar.hidden=false;setInstructions();resize();schedule();
   });
   function setInstructions(){status.textContent='Modelo de estudo · Arraste para girar · Selecione um ponto para inspecionar';}
+  fullButton.hidden=!document.fullscreenEnabled||typeof hero.requestFullscreen!=='function';
+  document.addEventListener('fullscreenchange',()=>{
+    const isFull=document.fullscreenElement===hero;
+    fullButton.textContent=isFull?'Sair da tela cheia':'Tela cheia';
+    fullButton.setAttribute('aria-pressed',String(isFull));resize();
+  });
   stage.classList.add('has-3d');controlsBar.hidden=false;setInstructions();resize();schedule();
 }

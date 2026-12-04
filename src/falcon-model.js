@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 export const points = [
   { id:'cabine', title:'Cabine lateral', anchor:[4.33,.82,2.06], offset:[4,3,5], body:'A cabine fica fora do eixo central. Esse volume deslocado quebra a simetria do casco e torna a Falcon reconhecível mesmo de longe.' },
@@ -22,22 +23,28 @@ export function buildFalcon() {
     grains.data[n]=v;grains.data[n+1]=v;grains.data[n+2]=v-2;grains.data[n+3]=255;
   }
   cx.putImageData(grains,0,0);
-  for(let i=0;i<410;i++){
+  for(let i=0;i<640;i++){
     const x=noise()*512,y=noise()*512,l=2+noise()*28;
-    cx.strokeStyle=i%3?'rgba(36,29,23,.12)':'rgba(255,251,231,.16)';
+    cx.strokeStyle=i%3?'rgba(31,23,19,.15)':'rgba(254,244,219,.18)';
     cx.lineWidth=.3+noise()*1.5;cx.beginPath();cx.moveTo(x,y);cx.lineTo(x+l,y+(.2-noise())*5);cx.stroke();
   }
-  for(let i=0;i<54;i++){
-    const x=noise()*512,y=noise()*512,r=3+noise()*22;
-    const wash=cx.createRadialGradient(x,y,0,x,y,r);wash.addColorStop(0,'rgba(42,29,22,.24)');wash.addColorStop(1,'rgba(42,29,22,0)');
+  for(let i=0;i<75;i++){
+    const x=noise()*512,y=noise()*512,r=2+noise()*31;
+    const wash=cx.createRadialGradient(x,y,0,x,y,r);wash.addColorStop(0,'rgba(32,28,23,.32)');wash.addColorStop(1,'rgba(42,29,22,0)');
     cx.fillStyle=wash;cx.fillRect(x-r,y-r,r*2,r*2);
   }
+  // Broken, irregular grime strokes and slightly exposed metal at scratch edges.
+  for(let i=0;i<42;i++){
+    const x=noise()*512,y=noise()*512,w=3+noise()*44,h=.5+noise()*3;
+    cx.fillStyle='rgba(26,24,20,.14)';cx.fillRect(x,y,w,h);
+    cx.fillStyle='rgba(252,243,221,.10)';cx.fillRect(x,y+h,w*.76,.7);
+  }
   const wear=new T.CanvasTexture(canvas);wear.colorSpace=T.SRGBColorSpace;wear.anisotropy=4;
-  const steel=(c,r=.69,m=.32)=>new T.MeshStandardMaterial({color:c,roughness:r,metalness:m,map:wear});
-  const base=steel(0x999388), dark=steel(0x3b4145), rib=steel(0x686a66), trim=steel(0xb9b0a0);
-  const panels=[0xaaa395,0x8c8981,0xb3aa98,0x9a968b,0xa09885,0x7c7c74].map(x=>steel(x));
-  const red=steel(0x78473f), glass=steel(0x152c38,.28,.58);
-  const glow=new T.MeshStandardMaterial({color:0x8aceff,emissive:0x47a8ff,emissiveIntensity:1.5,roughness:.4});
+  const steel=(c,r=.79,m=.33)=>new T.MeshStandardMaterial({color:c,roughness:r,metalness:m,map:wear,bumpMap:wear,bumpScale:.010});
+  const base=steel(0x807d73), dark=steel(0x292e32,.82), rib=steel(0x60635b), trim=steel(0xada695);
+  const panels=[0xa9a698,0x86867c,0xb0aa96,0x969184,0xa29a89,0x797c74].map(x=>steel(x));
+  const red=steel(0x6e4137), glass=steel(0x172229,.45,.42), oxidation=steel(0x524839,.89,.24);
+  const glow=new T.MeshStandardMaterial({color:0x85b2d0,emissive:0x2877ac,emissiveIntensity:1.25,roughness:.53});
   let seed=63;
   const rand=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};
   const mesh=(geo,mat,x=0,y=0,z=0)=>{
@@ -63,7 +70,7 @@ export function buildFalcon() {
     const geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute(pos,3));geo.setAttribute('uv',new T.Float32BufferAttribute(uvs,2));geo.setIndex(idx);geo.computeVertexNormals();return mesh(geo,mat);
   }
   // Revolved, layered hull; exposed belt separates the two beveled shells.
-  const profile=[[0,-.75],[.63,-.75],[1.26,-.60],[3.56,-.32],[3.72,-.16],[3.72,.12],[3.55,.28],[1.3,.65],[.8,.73],[0,.73]];
+  const profile=[[0,-.75],[.63,-.75],[1.26,-.60],[3.50,-.32],[3.64,-.23],[3.69,-.17],[3.69,.10],[3.62,.16],[3.51,.28],[1.3,.65],[.8,.73],[0,.73]];
   mesh(new T.LatheGeometry(profile.map(([r,h])=>new T.Vector2(r,h)),100),base);
   cyl(0,0,0,3.71,.23,dark,100);
   for (let i=0;i<96;i++){
@@ -81,9 +88,27 @@ export function buildFalcon() {
         box(Math.sin(u)*r,side*(.35+(3.72-r)*.14),Math.cos(u)*r,.06+rand()*.13,.025+rand()*.065,.08+rand()*.25,rand()>.34?rib:trim,u);
       }
     }
+    for(let i=0;i<39;i++){
+      const a=i/39*Math.PI*2+(side<0?.04:0);
+      const r=1.43+rand()*1.84, y=side*(.35+(3.72-r)*.14);
+      const x=Math.sin(a)*r,z=Math.cos(a)*r;
+      const w=.09+rand()*.22,l=.09+rand()*.36;
+      box(x,y+side*.025,z,w,.038,l,i%7===0?oxidation:dark,a);
+      box(x+Math.cos(a)*.015,y+side*.054,z,w*.76,.025,l*.72,i%4===0?trim:rib,a);
+      if(i%4===0)for(let j=-1;j<=1;j++){
+        const d=j*.053;
+        box(x+d*Math.cos(a),y+side*.075,z-d*Math.sin(a),.012,.022,l*.59,dark,a);
+      }
+      if(i%5===0)cyl(x,y+side*.065,z,.055,.033,trim,12);
+    }
     cyl(0,side*.73,0,1.26,.16,dark,40);
     cyl(0,side*.84,0,1.06,.14,base,40);
-    ring(0,side*.92,0,.76,.045);
+    ring(0,side*.92,0,.76,.030,dark);
+    ring(0,side*.908,0,.98,.019,trim);
+    for(let i=0;i<16;i++){
+      const a=i/16*Math.PI*2;
+      cyl(Math.sin(a)*.91,side*.921,Math.cos(a)*.91,.033,.028,rib,8);
+    }
     cyl(0,side*.92,0,.40,.14,dark);
     cyl(0,side*1.00,0,.27,.10,trim);
   }
@@ -122,6 +147,13 @@ export function buildFalcon() {
       box(s*.88,-.12,z,.06,.18,.36,dark);
     }
     box(s*1.58,-.14,3.57,.27,.2,1.05,rib,s*.23);
+    for(let i=0;i<6;i++){
+      const z=2.90+i*.35,x=s*(1.46-i*.079);
+      box(x,.261,z,.49-i*.021,.014,.035,dark,s*.20);
+      box(x+s*.19,.27,z-.085,.075,.037,.19,i%3?rib:oxidation,s*.14);
+      box(x-s*.17,.273,z+.10,.034,.038,.13,trim,s*.15);
+    }
+    tube([s*.77,.06,3.15],[s*.77,.06,4.88],.028,rib);
   }
   // Off-center connection tunnel and cockpit canopy.
   box(3.03,.04,.59,2.0,.63,.85,rib,-.2);
@@ -149,12 +181,34 @@ export function buildFalcon() {
   for(let i=0;i<5;i++)box(2.78,-.65,.48+i*.19,.5,.02,.027,dark,-.21);
   for(let i=0;i<23;i++){
     const t=Math.PI-.76+i/22*1.52,x=Math.sin(t)*3.68,z=Math.cos(t)*3.68;
-    box(x,.0,z,.23,.18,.15,dark,t);
+    box(x,.0,z,.24,.21,.15,dark,t);
+    box(Math.sin(t)*3.76,-.07,Math.cos(t)*3.76,.204,.033,.068,trim,t);
+    box(Math.sin(t)*3.76,.085,Math.cos(t)*3.76,.205,.027,.068,oxidation,t);
     box(Math.sin(t)*3.77,.01,Math.cos(t)*3.77,.201,.085,.062,glow,t);
   }
   for(const [x,z] of [[-1.12,-2.05],[1.05,-2.03],[-.53,-2.3],[.48,-2.37],[-.94,-2.76],[.82,-2.78]]){
     cyl(x,.53,z,.24,.10,dark,18);ring(x,.59,z,.18,.022);
     for(let i=-2;i<=2;i++)box(x+i*.049,.59,z,.019,.035,.27,rib);
+  }
+  // Batch fixed small pieces by material; keep the main hull geometry for hotspot occlusion.
+  const buckets=new Map();
+  for(const object of [...ship.children]){
+    if(!object.isMesh||['LatheGeometry','ExtrudeGeometry','SphereGeometry'].includes(object.geometry.type))continue;
+    object.updateMatrix();
+    const g=object.geometry.index?object.geometry.toNonIndexed():object.geometry.clone();
+    g.applyMatrix4(object.matrix);
+    if(!buckets.has(object.material))buckets.set(object.material,[]);
+    buckets.get(object.material).push(g);
+  }
+  for(const [mat,geometries] of buckets){
+    const merged=mergeGeometries(geometries);
+    if(!merged){geometries.forEach(g=>g.dispose());continue;}
+    for(const object of [...ship.children]){
+      if(object.material===mat&&!['LatheGeometry','ExtrudeGeometry','SphereGeometry'].includes(object.geometry.type)){
+        ship.remove(object);object.geometry.dispose();
+      }
+    }
+    ship.add(new T.Mesh(merged,mat));geometries.forEach(g=>g.dispose());
   }
   return ship;
 }
