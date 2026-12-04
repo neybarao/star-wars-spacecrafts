@@ -57,15 +57,35 @@ function sliceAt(profile,z){
   const a=profile[i-1],b=profile[i],f=(z-a[0])/(b[0]-a[0]);
   return a.slice(1).map((x,j)=>x+(b[j+1]-x)*f);
 }
+// Extra longitudinal rings preserve the proportions but round the broad forms.
+function refine(p,steps=6){
+  const out=[];
+  for(let i=0;i<p.length-1;i++){
+    const a=p[i-1]??p[i],b=p[i],c=p[i+1],d=p[i+2]??c;
+    for(let j=0;j<steps;j++){
+      const t=j/steps,t2=t*t,t3=t2*t;
+      const r=[b[0]+t*(c[0]-b[0])];
+      for(let k=1;k<=3;k++){
+        const x=.5*((2*b[k])+(-a[k]+c[k])*t+(2*a[k]-5*b[k]+4*c[k]-d[k])*t2+(-a[k]+3*b[k]-3*c[k]+d[k])*t3);
+        r.push(Math.max(Math.min(b[k],c[k]),Math.min(Math.max(b[k],c[k]),x)));
+      }
+      out.push(r);
+    }
+  }
+  return [...out,p.at(-1)];
+}
 function coord(profile,z,a,offset=0){
   const [rx,ry,y=0]=sliceAt(profile,z);
   return [(rx+offset)*Math.cos(a),y+(ry+offset)*Math.sin(a),z];
 }
 function surface(g,m,profile,zs,a0=0,a1=Math.PI*2,sides=32,offset=0){
-  const pts=[],uv=[],indices=[];
+  const pts=[],uv=[],indices=[],norms=[];
   for(const z of zs)for(let j=0;j<=sides;j++){
     const a=a0+(a1-a0)*j/sides;pts.push(...coord(profile,z,a,offset));
     uv.push(a/(2*Math.PI),z/8.8+.5);
+    const east=new T.Vector3(...coord(profile,z,a+.001,offset)).sub(new T.Vector3(...coord(profile,z,a-.001,offset)));
+    const long=new T.Vector3(...coord(profile,z+.008,a,offset)).sub(new T.Vector3(...coord(profile,z-.008,a,offset)));
+    east.cross(long).normalize();norms.push(...east);
   }
   const stride=sides+1;
   for(let i=0;i<zs.length-1;i++)for(let j=0;j<sides;j++){
@@ -73,7 +93,7 @@ function surface(g,m,profile,zs,a0=0,a1=Math.PI*2,sides=32,offset=0){
   }
   const q=new T.BufferGeometry();
   q.setAttribute('position',new T.Float32BufferAttribute(pts,3));q.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
-  q.setIndex(indices);q.computeVertexNormals();
+  q.setAttribute('normal',new T.Float32BufferAttribute(norms,3));q.setIndex(indices);
   return mesh(g,m,q);
 }
 function hull(g,m,p,sides=44){
@@ -91,6 +111,20 @@ function patches(g,p,palette,min,max,columns,rings,seed=42,rough=false){
     surface(g,material,p,[z,z+l*.53,z+l],a,b,rough?5:3,o);
   }
 }
+function tracer(g,p,m,z0,z1,a,r=.013,steps=8,offset=.037){
+  for(let i=0;i<steps;i++){
+    const z=z0+(z1-z0)*i/steps, end=z0+(z1-z0)*(i+1)/steps;
+    rod(g,m,coord(p,z,a,offset),coord(p,end,a,offset),r,5);
+  }
+}
+function serviceBay(g,p,m,z,a,len=.33){
+  surface(g,m.dark,p,[z-len*.52,z,z+len*.52],a-.14,a+.14,6,.035);
+  for(const t of [-.14,.14])tracer(g,p,m.edge,z-len*.50,z+len*.50,a+t,.017,3,.052);
+  for(let i=0;i<6;i++){
+    const k=z-len*.38+len*.15*i;
+    rod(g,i%3?m.edge:m.pale,coord(p,k,a-.11,.057),coord(p,k,a+.11,.057),.010,5);
+  }
+}
 function markerLamps(g,shape,z,side,count,dz,warm,dark){
   for(let i=0;i<count;i++){
     const p=coord(shape,z+dz*i,side>0?.15:Math.PI-.15,.036),a=side*.16;
@@ -99,15 +133,20 @@ function markerLamps(g,shape,z,side,count,dz,warm,dark){
   }
 }
 function engine(g,m,x,y,z,r,len=1){
-  zc(g,m.base,x,y,z+len*.38,r*.82,r*.69,len*.87);
-  zc(g,m.pale,x,y,z+.09,r*.89,r*.78,len*.19);
-  zc(g,m.dark,x,y,z-.09,r*.88,r*.88,len*.14);
-  torus(g,m.edge,x,y,z-.166,r*.80,r*.056);
-  zc(g,m.engine,x,y,z-.15,r*.62,r*.62,.043,24);
-  torus(g,m.pale,x,y,z-.190,r*.65,r*.034);
-  for(let j=0;j<8;j++){
-    const a=j*Math.PI/4;
-    rod(g,m.edge,[x+r*.72*Math.cos(a),y+r*.72*Math.sin(a),z+.30*len],[x+r*.84*Math.cos(a),y+r*.84*Math.sin(a),z+.02],r*.052);
+  zc(g,m.base,x,y,z+len*.38,r*.82,r*.69,len*.87,36);
+  zc(g,m.pale,x,y,z+.09,r*.89,r*.78,len*.19,34);
+  const nozzle=[[r*.58,-.177],[r*.86,-.177],[r*.89,-.142],[r*.844,-.103],[r*.81,.026],[r*.72,.145],[r*.485,.145],[r*.48,.047],[r*.55,-.10],[r*.58,-.177]];
+  const shell=mesh(g,m.edge,new T.LatheGeometry(nozzle.map(([a,b])=>new T.Vector2(a,b*len)),36),x,y,z);
+  shell.rotation.x=Math.PI/2;
+  torus(g,m.pale,x,y,z-.169*len,r*.811,r*.029);
+  torus(g,m.dark,x,y,z-.181*len,r*.608,r*.043);
+  zc(g,m.dark,x,y,z+.069*len,r*.51,r*.52,.033,28);
+  zc(g,m.engine,x,y,z+.044*len,r*.418,r*.42,.014,28);
+  zc(g,m.edge,x,y,z+.025*len,r*.16,r*.16,.037,18);
+  for(let j=0;j<12;j++){
+    const a=j*Math.PI/6,c=Math.cos(a),s=Math.sin(a);
+    rod(g,m.edge,[x+r*.18*c,y+r*.18*s,z+.005*len],[x+r*.47*c,y+r*.47*s,z-.019*len],r*.021,4);
+    if(j%2===0)rod(g,m.edge,[x+r*.72*c,y+r*.72*s,z+.30*len],[x+r*.84*c,y+r*.84*s,z+.02],r*.043,5);
   }
 }
 function pack(g){
@@ -130,8 +169,9 @@ function buildTantive(){
   const m={base:mat(0xaaa498),pale:mat(0xc7bdb0),gray:mat(0x817d70),dark:mat(0x24282d),edge:mat(0x4d4c47,.68,.43),
     red:mat(0x734139),grayRed:mat(0x96544a),engine:light(0xe28e68,.77),lights:light(0xb4d7ed,.9)};
   const neck=[[-3.06,.80,.42,0],[-2.55,1.07,.59,0],[-1.81,.82,.49,0],[-1.28,.54,.39,0],[-.94,.43,.36,0],[.07,.38,.31,0],[1.15,.38,.31,0],[2.53,.41,.33,0],[3.09,.55,.36,0],[3.26,.51,.32,0]];
-  hull(g,m.base,neck);
-  patches(g,neck,[m.pale,m.base,m.gray,m.base,m.red],-2.66,3.10,14,10,114);
+  const spine=refine(neck,4);
+  hull(g,m.base,spine,60);
+  patches(g,spine,[m.pale,m.base,m.base,m.gray,m.base,m.base,m.red],-2.67,3.10,24,14,114);
   for(const z of [-2.26,-1.89,-1.12,-.77,-.26,.62,1.24,1.93,2.42]){
     surface(g,z===-.77||z===1.93?m.red:m.edge,neck,[z,z+.045],0,Math.PI*2,34,.027);
   }
@@ -146,6 +186,20 @@ function buildTantive(){
     markerLamps(g,neck,.54,s,8,.22,m.lights,m.dark);
     const ring=mesh(g,m.red,new T.TorusGeometry(.25,.037,8,28),s*.535,-.085,.02);ring.rotation.y=Math.PI/2;
     const dock=mesh(g,m.dark,new T.CylinderGeometry(.21,.24,.14,20),s*.507,-.085,.02);dock.rotation.z=Math.PI/2;
+  }
+  for(const z of [-1.51,-1.32,-.81,-.66,.49,.65,1.75,1.93,2.54,2.69]){
+    surface(g,m.dark,spine,[z,z+.017],0,Math.PI*2,50,.032);
+    surface(g,m.pale,spine,[z+.018,z+.05],0,Math.PI*2,50,.048);
+    for(let i=0;i<12;i++){
+      const a=i*Math.PI/6;
+      const [x,y]=coord(spine,z+.03,a,.051);
+      const o=box(g,m.edge,x,y,z+.03,.050,.028,.071);o.rotation.z=a-Math.PI/2;
+    }
+  }
+  for(const face of [.75,2.38,3.9,5.55]){
+    tracer(g,spine,m.edge,-2.15,2.21,face,.018,24,.059);
+    tracer(g,spine,m.gray,-.84,2.45,face+.076,.012,20,.043);
+    for(const z of [-1.79,-.27,.90,2.19])serviceBay(g,spine,m,z,face+.18,.29);
   }
   // The transverse hammerhead is a double-ended pressure hull.
   const head=zc(g,m.pale,0,.06,3.46,.49,.52,.89,44);head.scale.y=1.80;head.userData.occludesHotspots=true;
@@ -165,6 +219,17 @@ function buildTantive(){
     }
   }
   for(let i=0;i<8;i++)box(g,i%3?m.gray:m.red,-.72+i*.2,.53,3.51,.11,.038,.30);
+  for(const sign of [-1,1]){
+    for(const z of [3.11,3.47,3.75]){
+      rod(g,m.edge,[sign*.34,.551,z],[sign*.87,.493,z],.013,5);
+      rod(g,m.gray,[sign*.91,.498,z],[sign*1.21,.386,z],.012,5);
+    }
+    for(let j=0;j<9;j++){
+      const x=sign*(.39+j*.101);
+      box(g,j%4===0?m.red:m.pale,x,-.378,3.47,.067,.032,.41);
+      box(g,m.dark,x,-.398,3.35,.032,.010,.062);
+    }
+  }
   // 11 distinct engines, held in a structural bank rather than one glowing surface.
   const count=[4,3,4];
   for(let row=0;row<3;row++)for(let j=0;j<count[row];j++){
@@ -185,7 +250,20 @@ function buildHome(){
   const m={base:mat(0x827a6c,.87),pale:mat(0x9a8d7a,.88),gray:mat(0x776d60,.9),dark:mat(0x302e2e,.85),edge:mat(0x564c44,.83,.33),
     bronze:mat(0x86664a,.84),engine:light(0x80a6bc,.69),window:light(0xd7aa77,.79)};
   const p=[[-4.18,.17,.18,.02],[-4.02,.62,.42,0],[-3.63,1.00,.68,-.01],[-2.98,1.36,.86,-.03],[-2.02,1.54,.90,-.04],[-1.08,1.58,.85,-.12],[-.31,1.48,.72,-.055],[.57,1.30,.63,0],[1.55,1.11,.56,.035],[2.53,.83,.46,.035],[3.30,.62,.36,.02],[3.96,.344,.247,0],[4.25,.17,.15,0],[4.34,.01,.01,0]];
-  hull(g,m.base,p,64);patches(g,p,[m.base,m.pale,m.gray,m.bronze,m.base],-3.83,4.18,24,18,333,true);
+  const shell=refine(p,7);
+  hull(g,m.base,shell,80);
+  const tone=[m.base,mat(0x877d6d,.86),mat(0x817566,.88),mat(0x8e8170,.9),m.base];
+  patches(g,shell,tone,-3.89,4.20,31,23,333);
+  // Layered shell channels, narrow capsule inserts and small lit ports on each deck.
+  for(const a of [.19,.40,.84,1.17,1.99,2.54,2.86,3.46,4.33,5.04,5.75,6.01]){
+    tracer(g,shell,m.edge,-3.63,3.94,a,.010,28,.031);
+    for(let n=0;n<18;n++){
+      const z=-3.61+n*.42, ar=a+.045+.02*Math.sin(n*1.42);
+      const ar2=ar+.034+.023*(n%4);
+      surface(g,n%6===0?m.dark:m.pale,shell,[z,z+.058+(n%5)*.023],ar,ar2,3,.047);
+      if(n%3===0)surface(g,m.window,shell,[z+.022,z+.048],ar+.010,ar+.030,2,.050);
+    }
+  }
   for(const side of [-1,1]){
     const sections=[[-3.59,.61,.55,.14,.47],[-2.90,1.06,.42,.39,.63],[-2.18,1.38,.29,.42,.72],[-1.39,1.47,.29,.45,.83],[-.42,1.39,.18,.44,.68],[.28,1.31,.16,.36,.59],[1.09,1.03,.13,.37,.62],[2.03,.83,.17,.33,.58],[2.93,.63,.13,.31,.45]];
     sections.forEach(([z,x,y,r,l],i)=>{
@@ -198,6 +276,11 @@ function buildHome(){
         if(j%3!==1)box(g,m.window,u+side*r*.84,y+.068,z+dz,.014,.012,.050);
       }
       rod(g,m.edge,[u*.96,y+.064,z+l*.43],[u*1.035,y+.04,z-l*.43],.014,6);
+      for(let j=0;j<7;j++){
+        const offset=(j-3)*l*.17;
+        const rr=r*Math.sqrt(Math.max(.15,1-(offset/l)**2));
+        rod(g,m.edge,[u-side*rr*.35,y+rr*.53,z+offset],[u+side*rr*.70,y+rr*.44,z+offset+l*.028],.009,5);
+      }
     });
     for(const z of [-2.93,-2.32,-1.7,-1.12,-.30,.38,1.04,1.72,2.35]){
       markerLamps(g,p,z,side,6,.068,m.window,m.dark);
@@ -225,10 +308,24 @@ function buildHand(){
   const m={base:mat(0x53565c,.78),pale:mat(0x73757b,.72,.34),gray:mat(0x4c5158,.76),dark:mat(0x1b2025,.79),edge:mat(0x30353b,.73,.37),
     gold:mat(0x947844,.81),ash:mat(0x777164,.88),engine:light(0x82b4d2,.84),window:light(0xcfb076,.64)};
   const p=[[-4.22,.55,.31,-.065],[-3.99,.84,.52,-.09],[-3.60,1.03,.59,-.09],[-3.05,1.05,.63,-.06],[-2.16,.92,.66,-.05],[-1.5,.74,.47,-.03],[-.96,.60,.46,0],[-.13,.58,.45,.01],[.53,.68,.45,.02],[1.21,.91,.51,.025],[1.98,1.13,.47,.02],[2.79,1.05,.36,.005],[3.51,.78,.25,-.01],[4.02,.41,.16,-.04],[4.34,.15,.075,-.08],[4.38,.02,.02,-.09]];
-  hull(g,m.base,p,26);patches(g,p,[m.base,m.gray,m.pale,m.edge,m.ash],-4.08,4.14,25,14,3914);
+  const shell=refine(p,7);
+  hull(g,m.base,shell,64);
+  const shellPlates=[m.base,mat(0x51565d,.79),mat(0x5b5d62,.77),mat(0x585c63,.80),m.base];
+  patches(g,shell,shellPlates,-4.08,4.14,33,19,3914);
+  for(const a of [.19,.55,.86,1.27,1.87,2.29,2.68,3.02,3.57,4.14,4.63,5.18,5.69]){
+    tracer(g,shell,m.edge,-3.85,3.99,a,.010,33,.035);
+    for(let j=0;j<16;j++){
+      const z=-3.78+j*.48, da=.055+.02*(j%4);
+      surface(g,j%5?m.edge:m.ash,shell,[z,z+.020+(j%3)*.016],a-.038,a+da,3,.043);
+      if((j+a*10)%3<.8)surface(g,m.window,shell,[z+.035,z+.058],a+.008,a+.026,2,.044);
+    }
+  }
+  for(const a of [.37,1.11,2.08,2.78,3.8,5.56]){
+    for(const z of [-3.41,-2.82,-1.88,-.82,.71,1.50,2.19])serviceBay(g,shell,m,z,a,.224);
+  }
   for(const s of [-1,1]){
     const a=s>0?.04:Math.PI-.16;
-    surface(g,m.gold,p,[-3.92,-3.05,-2.16,-1.5,-.96,-.13,.53,1.21,1.98,2.79,3.51,4.10],a,a+.13,4,.031);
+    surface(g,m.gold,shell,Array.from({length:65},(_,i)=>-3.92+i*8.02/64),a+.017,a+.111,5,.053);
     for(let i=0;i<14;i++){
       const z=-3.62+i*.245,[x,y]=coord(p,z,s>0?-.25:Math.PI+.25,.062);
       box(g,i%3===1?m.ash:m.dark,x,y,z,.086,.108,.144);
@@ -248,10 +345,13 @@ function buildHand(){
   }
   engine(g,m,0,.20,-4.25,.266,1.00);
   const belly=[[-3.48,.48,.22,-.22],[-2.58,.54,.46,-.29],[-1.84,.48,.37,-.32],[-.92,.39,.30,-.40],[-.10,.35,.28,-.39],[.70,.43,.22,-.30],[1.73,.64,.13,-.32],[2.52,.55,.13,-.23],[3.67,.22,.08,-.11],[4.19,.05,.028,-.13]];
-  hull(g,m.gray,belly,20);patches(g,belly,[m.pale,m.gray,m.dark],-3.33,3.86,14,11,17);
+  const keel=refine(belly,5);
+  hull(g,m.gray,keel,38);patches(g,keel,[m.gray,m.base,shellPlates[1]],-3.33,3.86,19,13,17);
+  for(const a of [3.8,4.48,4.88,5.50])tracer(g,keel,m.edge,-3.22,3.64,a,.013,25);
+  for(const z of [-2.52,-1.88,-1.2,-.63,.04,.66])serviceBay(g,keel,m,z,Math.PI*1.51,.28);
   // Slanted dorsal observation structure, stacked decks, inset wraparound bridge.
   const tower=[[-2.88,.37,.35,.42],[-2.60,.40,.49,.50],[-2.36,.34,.69,.57],[-1.97,.29,.64,.51],[-1.68,.21,.42,.40],[-1.53,.09,.17,.28]];
-  hull(g,m.pale,tower,16);patches(g,tower,[m.edge,m.gray,m.ash],-2.78,-1.62,6,10,998);
+  hull(g,m.pale,refine(tower,4),30);patches(g,tower,[m.gray,m.base,m.pale],-2.78,-1.62,10,12,998);
   const top=box(g,m.gray,0,1.23,-2.48,.53,.14,.76);top.rotation.x=-.12;
   box(g,m.gold,0,1.30,-2.44,.47,.067,.58);
   box(g,m.dark,0,1.22,-2.08,.43,.065,.037);

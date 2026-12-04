@@ -16,24 +16,28 @@ export async function mountFalcon(meta=null) {
   const status=document.querySelector('#falcon-status'), controlsBar=document.querySelector('.falcon-controls');
   const list=document.querySelector('.part-list'), partPanel=document.querySelector('.part-panel');
   const title=document.querySelector('#part-title'), copy=document.querySelector('#part-copy'), label=document.querySelector('#part-label');
+  const closeDetail=partPanel.querySelector('.part-close');
+  let lastTrigger=null;
   list.setAttribute('aria-label','Partes: '+shipName);
   const reduced=matchMedia('(prefers-reduced-motion: reduce)');
   const markers=[], buttons=[];
   let active=-1, focus=null, standby=null, stageVisible=true, go=null;
   const initial=()=>{
     partPanel.classList.remove('is-active');
+    closeDetail.hidden=true;
     label.textContent='Arquivo / '+(meta?.serial??'001');
     title.textContent=points.length+' partes para inspecionar';
     copy.textContent='Selecione um ponto no modelo ou escolha uma parte na lista.';
     for(const el of [...buttons,...markers])el.setAttribute('aria-pressed','false');
   };
-  const choose=(index)=>{
+  const choose=(index,trigger)=>{
     if(active===index){clear(true);return;}
     if(active===-1 && standby)standby();
-    active=index;
+    active=index;lastTrigger=trigger;
     const data=points[index];
     label.textContent=String(index+1).padStart(2,'0')+' / '+String(points.length).padStart(2,'0');
     partPanel.classList.add('is-active');
+    closeDetail.hidden=false;
     title.textContent=data.title;
     copy.textContent=data.body;
     buttons.forEach((el,i)=>el.setAttribute('aria-pressed',String(i===index)));
@@ -45,10 +49,14 @@ export async function mountFalcon(meta=null) {
     if(active===-1)return;
     active=-1;initial();if(returnToPrevious&&restore)restore();
   }
+  closeDetail.addEventListener('click',()=>{
+    const target=lastTrigger&&!lastTrigger.hidden?lastTrigger:(stage.querySelector('canvas')??buttons[active]);
+    clear(true);target?.focus({preventScroll:true});
+  });
   points.forEach((p,i)=>{
     const el=document.createElement('button');el.type='button';el.textContent=p.title;
     el.setAttribute('aria-controls',partPanel.id='falcon-part-details');
-    el.addEventListener('click',()=>choose(i));buttons.push(el);list.append(el);
+    el.addEventListener('click',()=>choose(i,el));buttons.push(el);list.append(el);
   });
   initial();
   let renderer;
@@ -129,7 +137,7 @@ export async function mountFalcon(meta=null) {
     const el=document.createElement('button');el.type='button';el.className='hotspot';
     el.textContent=String(i+1).padStart(2,'0');el.title=p.title;
     el.setAttribute('aria-label',p.title);el.setAttribute('aria-pressed','false');
-    el.addEventListener('click',()=>choose(i));overlay.append(el);markers.push(el);
+    el.addEventListener('click',()=>choose(i,el));overlay.append(el);markers.push(el);
     el.addEventListener('blur',()=>schedule());
   });
   const move=(p,t)=>{

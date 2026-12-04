@@ -103,8 +103,8 @@ function place(parent,geometry,material,x=0,y=0,z=0){
 }
 const box=(p,m,x,y,z,a,b,c)=>place(p,new T.BoxGeometry(a,b,c),m,x,y,z);
 const disc=(p,m,x,y,z,r,h,n=24)=>place(p,new T.CylinderGeometry(r,r,h,n),m,x,y,z);
-const zcyl=(p,m,x,y,z,front,back,l,n=24)=>{
-  const o=place(p,new T.CylinderGeometry(front,back,l,n),m,x,y,z);o.rotation.x=Math.PI/2;return o;
+const zcyl=(p,m,x,y,z,front,back,l,n=24,open=false)=>{
+  const o=place(p,new T.CylinderGeometry(front,back,l,n,1,open),m,x,y,z);o.rotation.x=Math.PI/2;return o;
 };
 const hoop=(p,m,x,y,z,r,t,n=32)=>place(p,new T.TorusGeometry(r,t,7,n),m,x,y,z);
 function bar(parent,material,a,b,r=.027,n=7){
@@ -117,6 +117,73 @@ function slab(parent,material,polygon,depth,x,y,z,rotation=-Math.PI/2){
   polygon.forEach(([a,b],i)=>i?shape.lineTo(a,b):shape.moveTo(a,b));shape.closePath();
   const o=place(parent,new T.ExtrudeGeometry(shape,{depth,bevelEnabled:false}),material,x,y,z);
   o.rotation.x=rotation;return o;
+}
+// Closed stepped profile with an actual open bore, sharing vertices for smooth
+// curved walls. Each segment gets its own vertices so machined shoulders stay crisp.
+function sleeve(parent,material,x,y,profile,resolution=24){
+  const pos=[], uv=[], indices=[];
+  for(let j=0;j<profile.length-1;j++){
+    const base=pos.length/3, [z0,r0]=profile[j], [z1,r1]=profile[j+1];
+    for(let ring=0;ring<2;ring++){
+      const z=ring?z1:z0,r=ring?r1:r0;
+      for(let i=0;i<=resolution;i++){
+        const a=i*Math.PI*2/resolution;
+        pos.push(Math.cos(a)*r,Math.sin(a)*r,z);uv.push(i/resolution,(j+ring)/(profile.length-1));
+      }
+    }
+    for(let i=0;i<resolution;i++){
+      const a=base+i,b=a+resolution+1;
+      indices.push(a,b,a+1,a+1,b,b+1);
+    }
+  }
+  const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));
+  g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));g.setIndex(indices);g.computeVertexNormals();
+  return place(parent,g,material,x,y,0);
+}
+function plate(parent,material,points,y,sign=1,thickness=.026){
+  const shape=new T.Shape();
+  points.forEach(([x,z],i)=>i?shape.lineTo(x,-sign*z):shape.moveTo(x,-sign*z));shape.closePath();
+  const bevel=Math.min(.015,thickness*.54);
+  const raised=new T.ExtrudeGeometry(shape,{
+    depth:thickness,bevelEnabled:true,bevelSegments:1,bevelThickness:bevel,bevelSize:bevel,steps:1,
+  });
+  const g=new T.BufferGeometry().copy(raised);raised.dispose();
+  const uvs=g.getAttribute('uv'),positions=g.getAttribute('position');
+  for(let i=0;i<uvs.count;i++)uvs.setXY(i,.04+positions.getX(i)*.23,.1+positions.getY(i)*.29);
+  const o=place(parent,g,material,0,y,0);o.rotation.x=-sign*Math.PI/2;
+  return o;
+}
+function xWingRootBraces(p,m,outer,vertical,side){
+  // Articulated high-load wing-root hardware: backed plates, hinge collar,
+  // an actuator with a visible stepped shaft and fastening ears.
+  const inner=-outer;
+  const link=vertical>0?m.warm:m.edge;
+  for(const direction of [outer,inner]){
+    const sign=Math.sign(direction),y=direction*1.02;
+    plate(p,m.edge,[[.10,-.22],[.78,-.43],[.89,-1.18],[.32,-1.27],[.10,-1.03]],y,sign,.024);
+    plate(p,link,[[.17,-.30],[.68,-.46],[.73,-.98],[.27,-1.10],[.17,-.87]],y+sign*.028,sign,.017);
+    for(const [x,z] of [[.228,-.42],[.651,-.53],[.641,-.89],[.315,-.952]])
+      disc(p,m.alloy,x,y+sign*.055,z,.026,.018,6);
+  }
+  const foot=[.23,outer*1.44,-1.72],head=[1.03,outer*1.43,-1.48],join=[.60,outer*1.44,-1.605];
+  bar(p,m.edge,foot,join,.052,10);
+  bar(p,m.alloy,join,head,.027,10);
+  bar(p,m.warm,[.53,outer*1.44,-1.631],[.65,outer*1.44,-1.586],.055,10);
+  for(const [x,y,z] of [foot,head]){
+    disc(p,m.panel,x,y,z,.078,.050,12);
+    disc(p,m.alloy,x,y+Math.sign(outer)*.027,z,.032,.017,6);
+  }
+  const edgeTone=side>0?m.warm:m.panel;
+  for(const [tip,leading,trail] of [[1.24,-.46,-1.86],[2.21,-.67,-1.80],[3.07,-.78,-1.75]]){
+    const twist=tip*.045;
+    plate(p,edgeTone,[[tip,leading],[tip+.47,leading-.11],[tip+.45,trail+twist],[tip+.10,trail-.10]],outer,Math.sign(outer),.011);
+    bar(p,m.edge,[tip-.06,outer*1.25,leading-.03],[tip+.045,outer*1.25,trail-.10],.011,5);
+    for(const k of [0,1]){
+      const x=tip+.17+k*.16;
+      disc(p,m.edge,x,outer*1.24,leading-.14-x*.018,.014,.016,6);
+      disc(p,m.alloy,x,outer*1.24,trail+.09,.012,.016,6);
+    }
+  }
 }
 function poly(parent,material,coords,normal,uvs=null){
   const positions=coords.flat(),indices=[];
@@ -158,7 +225,7 @@ export function buildXWing(){
   const s=new T.Group();
   const m=painted({hull:[0xa8a195,.83,.15],panel:[0x807d74,.84,.18],edge:[0x505752,.79,.28],
     red:[0x704642,.84,.14],dark:[0x20272c,.77,.29],glass:[0x101e29,.48,0],
-    alloy:[0x909591,.64,.51],warm:[0x8a8071,.81,.24],pink:[0xcc747f,.54,.2,0x852934]});
+    alloy:[0x929590,.65,.48],warm:[0x81796b,.82,.23],turbine:[0x4c5051,.66,.54],heat:[0x62594d,.74,.39],pink:[0xa65768,.61,.22,0x7b2e39]});
   hull(s,m.hull,[[-2.65,.59,0,.32],[-1.94,.69,0,.41],[-.63,.66,0,.43],[.70,.54,.01,.35],[3.55,.25,0,.16],[4.38,.17,-.01,.12],[4.56,.075,-.01,.07]]);
   hull(s,m.panel,[[-2.55,.43,-.34,.11],[-1.6,.57,-.44,.11],[.6,.42,-.31,.08],[3.7,.165,-.12,.04]]);
   // Separate framed windshield, roof glass, and side glazing above the cockpit well.
@@ -204,6 +271,22 @@ export function buildXWing(){
     }
     bar(s,m.warm,[side*.65,.0,-2.24],[side*.69,.097,-1.32],.034);
   }
+  // Service hatches on the taper, inset access panels and rimmed sensor blister.
+  for(const [z,y,w,l] of [[3.28,.188,.187,.35],[2.37,.234,.213,.41],[1.81,.279,.245,.27]]){
+    const hud=[[-w,z-l*.32],[-w+.043,z-l*.5],[w-.044,z-l*.5],[w,z-l*.34],[w*.84,z+l*.46],[-w*.84,z+l*.46]];
+    plate(s,m.edge,hud,y,1,.009);
+    const raised=hud.map(([x,zz])=>[x*.85,z+(zz-z)*.82]);
+    plate(s,m.panel,raised,y+.013,1,.012);
+    for(const x of [-w*.62,w*.62])for(const zz of [z-l*.29,z+l*.30])disc(s,m.alloy,x,y+.036,zz,.013,.013,6);
+  }
+  for(const k of [-1,1]){
+    bar(s,m.alloy,[k*.469,.284,1.68],[k*.286,.166,3.55],.024,6);
+    bar(s,m.heat,[k*.286,.166,3.55],[k*.190,.103,4.30],.023,6);
+    for(let j=0;j<4;j++){
+      const x=k*(.51-j*.051),z=1.31+j*.31;
+      box(s,m.panel,x,.087-j*.010,z,.047,.219-j*.024,.135).rotation.y=k*-.11;
+    }
+  }
   box(s,m.edge,0,.35,.67,.81,.10,.10);
   for(const k of [-1,1]){
     box(s,m.alloy,k*.398,.479,.25,.046,.035,.11);
@@ -233,6 +316,7 @@ export function buildXWing(){
       box(g,j%3===0?m.warm:m.edge,at,outer,-2.17+j*.043,.072,.061,.13);
     }
     bar(g,m.warm,[.92,outer,-1.88],[3.4,outer,-1.69],.019);
+    xWingRootBraces(g,m,outer,vertical,side);
     // Both sides have different service bays; underside exposed lines are not copied decals.
     const inner=-outer;
     const belly=[[.64,inner,-.64],[2.73,inner,-1.04],[2.67,inner,-1.59],[.71,inner,-1.88]];
@@ -259,28 +343,35 @@ export function buildXWing(){
     zcyl(g,m.panel,3.72,0,1.24,.048,.056,.49,9);
     zcyl(g,m.edge,3.72,0,1.71,.030,.045,.56,8);
     const cx=.75,cy=vertical*.085;
-    zcyl(g,m.hull,cx,cy,-1.30,.36,.32,1.67,24);
-    zcyl(g,m.alloy,cx,cy,-.47,.315,.358,.24,24);
-    hoop(g,m.edge,cx,cy,-.31,.268,.036);
-    zcyl(g,m.dark,cx,cy,-.33,.237,.237,.07,18);
-    for(let j=0;j<8;j++){
-      const a=j*Math.PI/4;
-      bar(g,m.panel,[cx+Math.sin(a)*.10,cy+Math.cos(a)*.10,-.278],[cx+Math.sin(a)*.215,cy+Math.cos(a)*.215,-.278],.012);
-    }
-    zcyl(g,m.panel,cx,cy,-2.19,.31,.22,.71,20);
-    zcyl(g,m.edge,cx,cy,-2.62,.258,.238,.21,20);
-    zcyl(g,m.dark,cx,cy,-2.748,.19,.19,.052,24);
-    zcyl(g,m.pink,cx,cy,-2.784,.118,.118,.053,16);
+    zcyl(g,m.hull,cx,cy,-1.30,.36,.32,1.67,28,true);
+    // Actual bored inlet lip and compressor fan behind it. The fan and nozzle
+    // have depth rather than a surface painted black.
+    sleeve(g,m.alloy,cx,cy,[[-.295,.299],[-.347,.323],[-.52,.351],[-.56,.341],[-.56,.302],[-.437,.25],[-.333,.252],[-.296,.271],[-.295,.299]],36);
+    zcyl(g,m.dark,cx,cy,-.543,.242,.244,.018,24);
+    zcyl(g,m.turbine,cx,cy,-.471,.069,.103,.130,18);
+    hoop(g,m.heat,cx,cy,-.39,.243,.014,36);
     for(let j=0;j<12;j++){
-      const a=j*Math.PI/6,ux=Math.cos(a),uy=Math.sin(a);
-      bar(g,m.edge,[cx+ux*.18,cy+uy*.18,-2.816],[cx+ux*.253,cy+uy*.253,-2.736],.014,5);
-      box(g,j%3===0?m.warm:m.edge,cx+ux*.307,cy+uy*.307,-1.93,.065,.065,.203);
-      if(j%2===0)bar(g,m.warm,[cx+ux*.32,cy+uy*.32,-1.05],[cx+ux*.36,cy+uy*.36,-1.81],.016);
+      const a=j*Math.PI/6;
+      const v=(r,ang,z)=>[cx+Math.cos(ang)*r,cy+Math.sin(ang)*r,z];
+      const A=v(.074,a-.12,-.478),B=v(.226,a+.09,-.401),C=v(.229,a+.30,-.433),D=v(.081,a+.17,-.510);
+      poly(g,m.turbine,[A,B,C,D],[0,0,1]);
+      poly(g,m.heat,[A,B,C,D],[0,0,-1]);
+    }
+    zcyl(g,m.panel,cx,cy,-2.17,.31,.22,.66,32);
+    sleeve(g,m.heat,cx,cy,[[-2.42,.239],[-2.50,.26],[-2.61,.266],[-2.75,.264],[-2.83,.246],[-2.86,.218],[-2.86,.182],[-2.81,.179],[-2.65,.139],[-2.52,.122],[-2.43,.126],[-2.42,.239]],36);
+    zcyl(g,m.dark,cx,cy,-2.542,.146,.139,.055,24);
+    zcyl(g,m.pink,cx,cy,-2.57,.084,.081,.032,18);
+    hoop(g,m.turbine,cx,cy,-2.669,.155,.011,28);
+    for(let j=0;j<16;j++){
+      const a=j*Math.PI/8,ux=Math.cos(a),uy=Math.sin(a);
+      bar(g,j%2?m.turbine:m.heat,[cx+ux*.128,cy+uy*.128,-2.55],[cx+ux*.181,cy+uy*.181,-2.807],.013,6);
+      box(g,j%3===0?m.warm:m.edge,cx+ux*.306,cy+uy*.306,-1.93,.054,.056,.198).rotation.z=a;
+      if(j%2===0)bar(g,m.warm,[cx+ux*.321,cy+uy*.321,-1.05],[cx+ux*.352,cy+uy*.352,-1.81],.017,6);
     }
     for(const z of [-.68,-.90,-1.72,-2.13,-2.49]){
       hoop(g,z===-1.72?m.warm:m.edge,cx,cy,z,z>-1.8?.348:.269,.023);
     }
-    hoop(g,m.alloy,cx,cy,-2.78,.185,.030);
+    hoop(g,m.turbine,cx,cy,-2.838,.220,.023,36);
     for(let j=0;j<6;j++){
       const a=j*Math.PI/3;
       box(g,m.panel,cx+Math.cos(a)*.312,cy+Math.sin(a)*.312,-1.61,.10,.085,.43);
@@ -299,7 +390,7 @@ export function buildTIE(){
   const s=new T.Group();
   const m=painted({body:[0x7d8991,.78,.19],pale:[0x929ca1,.82,.23],panel:[0x56626d,.86,.20],
     recess:[0x242f37,.83,.24],cell:[0x566c7d,.79,.06],cell2:[0x50667a,.79,.07],
-    rib:[0x697b86,.73,.36],glass:[0x101c24,.33,.32],redLight:[0xc16b63,.54,.24,0x7c2a23]});
+    rib:[0x697b86,.74,.37],frame:[0x46515c,.73,.38],joint:[0x73766e,.75,.43],glass:[0x101a22,.40,.23],redLight:[0xb45b56,.58,.24,0x732d2b]});
   const pv=panelMaps().tex;
   for(const mat of [m.cell,m.cell2]){
     if(pv)mat.map=pv;
@@ -314,6 +405,28 @@ export function buildTIE(){
   hoop(s,m.pale,0,0,1.25,.773,.061);
   hoop(s,m.rib,0,0,1.258,.345,.038,24);
   hoop(s,m.panel,0,0,1.271,.721,.018);
+  // Machined flange, gasket and multiple thicknesses around the pressure glass.
+  sleeve(s,m.frame,0,0,[[1.278,.805],[1.259,.845],[1.211,.862],[1.153,.844],[1.153,.787],[1.196,.777],[1.264,.760],[1.277,.774],[1.278,.805]],42);
+  hoop(s,m.recess,0,0,1.278,.769,.014,48);
+  for(let j=0;j<16;j++){
+    const a=j*Math.PI/8,xx=Math.cos(a)*.816,yy=Math.sin(a)*.816;
+    zcyl(s,m.recess,xx,yy,1.242,.020,.020,.023,8);
+    zcyl(s,j%4===0?m.joint:m.rib,xx,yy,1.258,.013,.013,.014,6);
+  }
+  const hatch=new T.Group();hatch.position.set(0,1.168,0);s.add(hatch);
+  disc(hatch,m.recess,0,.014,0,.343,.057,26);
+  disc(hatch,m.frame,0,.044,0,.299,.048,26);
+  const upper=hoop(hatch,m.rib,0,.074,0,.274,.015,28);upper.rotateX(Math.PI/2);
+  for(const x of [-.155,.155]){
+    box(hatch,m.panel,x,.082,-.037,.145,.040,.220);
+    bar(hatch,m.joint,[x-.041,.095,-.134],[x+.041,.095,-.134],.021,8);
+  }
+  // Cockpit has separate service housings around the rear pressure sphere.
+  for(const sign of [-1,1])for(const [h,z] of [[.48,-.66],[-.41,-.64]]){
+    const x=sign*.753;
+    const housing=box(s,m.frame,x,h,z,.21,.21,.45);housing.rotation.y=sign*.28;
+    for(let j=0;j<5;j++)box(s,j%2?m.rib:m.joint,x+sign*.09,h-.076+j*.038,z+.008,.035,.016,.31).rotation.y=sign*.28;
+  }
   for(let j=0;j<8;j++){
     const a=j*Math.PI/4;bar(s,m.pale,[Math.cos(a)*.345,Math.sin(a)*.345,1.27],[Math.cos(a)*.764,Math.sin(a)*.764,1.27],.028);
   }
@@ -351,8 +464,15 @@ export function buildTIE(){
     disc(arm,m.recess,0,2.61,0,.61,.30,16);
     disc(arm,m.body,0,2.82,0,.58,.20,16);
     for(let k=0;k<8;k++){
-      const a=k*Math.PI/4;
-      bar(arm,m.pale,[Math.sin(a)*.31,1.37,Math.cos(a)*.31],[Math.sin(a)*.43,2.44,Math.cos(a)*.43],.042);
+      const a=k*Math.PI/4,x=Math.sin(a),z=Math.cos(a);
+      bar(arm,m.pale,[x*.31,1.37,z*.31],[x*.43,2.44,z*.43],.037);
+      bar(arm,m.recess,[x*.44,2.46,z*.44],[x*.55,2.67,z*.55],.039);
+      disc(arm,m.joint,x*.539,2.755,z*.539,.036,.027,8);
+    }
+    // Distinct bushing stack and retaining flange on the articulated pylon.
+    for(const [pos,rad,h] of [[1.43,.389,.056],[1.66,.363,.047],[2.49,.49,.075],[2.69,.587,.048]]){
+      disc(arm,m.frame,0,pos,0,rad,h,30);
+      const gasket=hoop(arm,m.recess,0,pos+h/2,0,rad*.96,.014,40);gasket.rotateX(Math.PI/2);
     }
     const panel=new T.Group();panel.position.x=side*3.12;panel.rotation.y=side*Math.PI/2;s.add(panel);
     const hex=[[-.95,-3.80],[.95,-3.80],[2.32,0],[.95,3.80],[-.95,3.80],[-2.32,0]];
@@ -366,10 +486,25 @@ export function buildTIE(){
         bar(panel,m.rib,[A[0],A[1],trimZ],[B[0],B[1],trimZ],.064);
         bar(panel,m.panel,[A[0]*.105,A[1]*.105,trimZ],[A[0]*.96,A[1]*.96,trimZ],.046);
         bar(panel,m.recess,[A[0]*.955,A[1]*.955,face*.118],[B[0]*.955,B[1]*.955,face*.118],.022,6);
-        for(let k=1;k<=6;k++){
-          const f=k/7, x=A[0]*(1-f)+B[0]*f, y=A[1]*(1-f)+B[1]*f;
-          zcyl(panel,m.pale,x*.987,y*.987,face*.196,.012,.012,.018,6);
+        // Reinforced perimeter rail in three visible depths: braced strap,
+        // gasket and vented inserts. Attachments follow the outline instead
+        // of adding generic surface cubes.
+        const edging=Math.atan2(B[1]-A[1],B[0]-A[0]);
+        bar(panel,m.joint,[A[0]*1.003,A[1]*1.003,face*.158],[B[0]*1.003,B[1]*1.003,face*.158],.021,8);
+        for(let k=1;k<=8;k++){
+          const f=k/9, x=A[0]*(1-f)+B[0]*f, y=A[1]*(1-f)+B[1]*f;
+          const shoe=box(panel,m.frame,x*.979,y*.979,face*.183,.102,.064,.036);shoe.rotation.z=edging;
+          zcyl(panel,m.recess,x*.991,y*.991,face*.204,.022,.022,.018,8);
+          zcyl(panel,k%3===0?m.joint:m.pale,x*.991,y*.991,face*.218,.014,.014,.014,6);
+          if(k%2===0){
+            const strap=box(panel,m.panel,x*.939,y*.939,face*.126,.153,.043,.03);
+            strap.rotation.z=edging+Math.PI/2;
+          }
         }
+        const corner=box(panel,m.frame,A[0]*.964,A[1]*.964,face*.169,.225,.137,.056);
+        corner.rotation.z=edging;
+        zcyl(panel,m.pale,A[0]*.966,A[1]*.966,face*.202,.034,.034,.029,8);
+        zcyl(panel,m.recess,A[0]*.966,A[1]*.966,face*.222,.015,.015,.014,6);
         for(let j2=1;j2<=3;j2++){
           const f=j2/4,c=[A[0]*(1-f)+B[0]*f,A[1]*(1-f)+B[1]*f];
           bar(panel,m.recess,[c[0]*.21,c[1]*.21,face*.111],[c[0]*.886,c[1]*.886,face*.111],.012,5);
@@ -384,9 +519,18 @@ export function buildTIE(){
         const a=j*Math.PI/6;
         zcyl(panel,m.rib,Math.cos(a)*.474,Math.sin(a)*.474,face*.289,.021,.021,.033,6);
       }
-      zcyl(panel,m.panel,0,0,face*.18,.53,.53,.18,12);
-      zcyl(panel,m.body,0,0,face*.27,.34,.38,.12,12);
-      hoop(panel,m.pale,0,0,face*.332,.24,.037,16);
+      zcyl(panel,m.panel,0,0,face*.18,.53,.53,.18,18);
+      zcyl(panel,m.frame,0,0,face*.263,.382,.422,.082,24);
+      zcyl(panel,m.body,0,0,face*.306,.298,.341,.115,24);
+      hoop(panel,m.pale,0,0,face*.365,.244,.022,30);
+      hoop(panel,m.recess,0,0,face*.379,.198,.019,30);
+      for(let k=0;k<6;k++){
+        const a=k*Math.PI/3,u=Math.cos(a),v=Math.sin(a);
+        const shoulder=box(panel,m.frame,u*.596,v*.596,face*.219,.200,.116,.090);
+        shoulder.rotation.z=a;
+        zcyl(panel,m.joint,u*.682,v*.682,face*.265,.029,.029,.026,8);
+        zcyl(panel,m.recess,u*.682,v*.682,face*.286,.014,.014,.014,6);
+      }
     }
   }
   return pack(s);

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import * as T from 'three';
 import { archiveGroups, fallbackPoster, loadFleetEntry, selectShipFrom } from '../src/ship-registry.js';
+import { buildFalcon, points as falconPoints } from '../src/falcon-model.js';
 import { buildXWing, buildTIE, xWingPoints, tiePoints } from '../src/fighter-models.js';
 const catalog=archiveGroups.flatMap(([,ships])=>ships);
 assert.equal(catalog.length,18);
@@ -17,16 +18,23 @@ function verify(id,build,points){
   assert(points.length>=3, id+' insufficient inspection points');
   assert.equal(new Set(points.map(p=>p.id)).size,points.length,id+' duplicate point ID');
   for(const point of points){assert(point.title&&point.body&&finiteVector(point.anchor)&&finiteVector(point.offset),id+' invalid point');}
-  let meshes=0;
+  let meshes=0,triangles=0;
   model.traverse(o=>{
     if(!o.isMesh)return;
     meshes++;
     const positions=o.geometry?.attributes.position;
     assert(positions?.count&&positions.array.every(Number.isFinite),id+' invalid vertices');
+    const normals=o.geometry?.attributes.normal;
+    assert(normals?.count===positions.count&&normals.array.every(Number.isFinite),id+' invalid normals');
+    const count=o.geometry.index?.count??positions.count;
+    assert.equal(count%3,0,id+' invalid triangle topology');
+    triangles+=count/3;
   });
   assert(meshes>=4,id+' missing renderable components');
-  console.log(id+': '+meshes+' meshes; '+points.length+' inspection points; bounds '+size.toArray().map(x=>x.toFixed(2)).join(' × '));
+  assert(triangles<=180000,id+' exceeded the triangle budget for one ship');
+  console.log(id+': '+meshes+' meshes; '+triangles+' triangles; '+points.length+' inspection points; bounds '+size.toArray().map(x=>x.toFixed(2)).join(' × '));
 }
+verify('millennium-falcon',buildFalcon,falconPoints);
 verify('x-wing',buildXWing,xWingPoints);verify('tie-fighter',buildTIE,tiePoints);
 for(const [index,[id,rowLabel]] of catalog.entries()){
   if(index<3)continue;
@@ -41,4 +49,4 @@ for(const [index,[id,rowLabel]] of catalog.entries()){
   assert(entry.poster||fallbackPoster(id),id+' fallback missing');
   verify(id,entry.build,entry.points);
 }
-console.log('18 catalog entries; 17 headless model checks (Falcon verified in browser).');
+console.log('18 catalog entries and 18 headless geometry checks.');

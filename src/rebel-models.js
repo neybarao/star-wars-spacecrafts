@@ -85,15 +85,54 @@ function canopy(g,m,profile){
     }
   }
 }
-function cap(g,m,x,y,z,r){
-  along(g,m.edge,x,y,z,r,r*.94,.19,22);
-  along(g,m.dark,x,y,z-.106,r*.83,r*.91,.035,22);
-  along(g,m.sky,x,y,z-.137,r*.46,r*.55,.029,22);
-  ring(g,m.pipe,x,y,z-.153,r*.70,.023);
-  for(let j=0;j<12;j++){
-    const a=j*Math.PI/6,cos=Math.cos(a),sin=Math.sin(a);
-    tube(g,m.edge,[x+cos*r*.59,y+sin*r*.59,z-.161],[x+cos*r*.89,y+sin*r*.89,z-.104],.017,5);
+// Chamfered skin sections instead of an extruded silhouette. Each section describes
+// a real change of cross-section, and the shoulder and belly use different finishes.
+function loft(g,m,stations,verticalAxis=false){
+  const cross=([z,w,low,ridge])=>{
+    const height=ridge-low;
+    return [[-.62*w,low,z],[.62*w,low,z],[w,low+height*.29,z],[w,low+height*.51,z],
+      [.74*w,ridge-height*.12,z],[.48*w,ridge,z],[-.48*w,ridge,z],[-.74*w,ridge-height*.12,z],
+      [-w,low+height*.51,z],[-w,low+height*.29,z]];
+  };
+  const transform=([x,y,z])=>verticalAxis?[x,z,y]:[x,y,z];
+  const ringNormals=[[0,-1,0],[1,-1,0],[1,0,0],[1,1,0],[.6,1,0],[0,1,0],
+    [-.6,1,0],[-1,1,0],[-1,0,0],[-1,-1,0]];
+  for(let i=0;i<stations.length-1;i++){
+    const a=cross(stations[i]),b=cross(stations[i+1]);
+    for(let j=0;j<10;j++){
+      const k=(j+1)%10, f=j===0?m.edge:(j===2||j===8?m.edge:(j===4||j===6?m.light:m.skin));
+      skin(g,f,[a[j],a[k],b[k],b[j]].map(transform),transform(ringNormals[j]));
+    }
   }
+  skin(g,m.edge,cross(stations[0]).map(transform),transform([0,0,-1]));
+  skin(g,m.skin,cross(stations.at(-1)).map(transform),transform([0,0,1]));
+}
+function latheZ(g,material,x,y,z,profile,segments=32){
+  const o=mesh(g,new T.LatheGeometry(profile.map(([u,v])=>new T.Vector2(u,v)),segments),material,x,y,z);
+  o.rotation.x=Math.PI*.5;return o;
+}
+// A hollow, stepped exhaust assembly. The warm inner wall and its ribs are visible
+// independently from the muted throat illumination.
+function cap(g,m,x,y,z,r,lit=m.sky){
+  const p=(u,v)=>[u*r,v*r];
+  latheZ(g,m.edge,x,y,z,[p(.90,.32),p(1,.12),p(1.02,-.02),p(.98,-.19),p(.92,-.28),p(.81,-.28),p(.77,-.12),p(.82,.08)].reverse(),36);
+  latheZ(g,m.rust,x,y,z,[p(.81,-.17),p(.74,-.08),p(.67,.04),p(.61,.22)].reverse(),32);
+  along(g,m.dark,x,y,z+r*.211,r*.605,r*.605,.035,30);
+  along(g,lit,x,y,z+r*.19,r*.344,r*.384,.022,26);
+  ring(g,m.pipe,x,y,z-r*.294,r*.871,.015,32);
+  ring(g,m.edge,x,y,z+r*.057,r*.632,.021,26);
+  for(let j=0;j<14;j++){
+    const a=j*Math.PI/7,cos=Math.cos(a),sin=Math.sin(a), cos2=Math.cos(a+.065),sin2=Math.sin(a+.065);
+    tube(g,m.pipe,[x+cos*r*.69,y+sin*r*.69,z+r*.033],[x+cos2*r*.807,y+sin2*r*.807,z-r*.211],.014,5);
+    const end=[x+cos*r*.989,y+sin*r*.989,z-r*.065];
+    tube(g,m.dark,[x+cos*r*.970,y+sin*r*.970,z+r*.108],end,.012,5);
+  }
+}
+// Narrow dark rebates and bright lip, set into a real armor/channel boundary.
+function seam(g,m,a,b,w=.015){
+  tube(g,m.dark,a,b,w,5);
+  const high=([x,y,z])=>[x,y+w*.8,z+w*.38];
+  tube(g,m.pipe,high(a),high(b),w*.42,5);
 }
 function vent(g,m,x,y,z,w,d,axis=0){
   const base=box(g,m.dark,x,y,z,w,.027,d);base.rotation.y=axis;
@@ -128,14 +167,25 @@ function aWing(){
   const s=new T.Group(),m=finishes(0xa8a49b,0x744945);
   const shell=[[-2.28,-3.30],[2.28,-3.30],[2.30,-1.96],[1.95,-.55],[.52,3.77],[.29,4.02],[-.29,4.02],[-.52,3.77],[-1.95,-.55],[-2.30,-1.96]];
   plan(s,m.edge,shell,-.38,.47,.09);
-  plan(s,m.skin,shell,.02,.29,.088);
-  plan(s,m.light,[[-.73,-2.71],[.73,-2.71],[.73,-.88],[.41,3.72],[.23,3.89],[-.23,3.89],[-.41,3.72],[-.73,-.88]],.31,.08,.032);
+  loft(s,m,[[-3.29,2.22,-.27,.33],[-2.38,2.32,-.35,.43],[-1.49,2.18,-.37,.47],[-.51,1.91,-.34,.43],[.41,1.62,-.29,.36],[1.63,1.20,-.25,.30],[2.91,.77,-.19,.22],[3.75,.47,-.14,.18],[4.03,.245,-.089,.118]]);
+  const raceway=[[-2.50,.70,.43],[-1.46,.65,.48],[-.43,.54,.47],[.69,.43,.383],[1.81,.35,.305],[2.93,.27,.237],[3.87,.19,.149]];
+  for(let i=0;i<raceway.length-1;i++){
+    const [z,x,y]=raceway[i],[end,w,h]=raceway[i+1];
+    skin(s,m.light,[[-x,y,z+.024],[x,y,z+.024],[w,h,end-.026],[-w,h,end-.026]],[0,1,0]);
+    seam(s,m,[-x,y+.012,z],[x,y+.012,z],.011);
+  }
   const canopyBase=box(s,m.edge,0,.42,.25,1.02,.19,2.51);canopyBase.rotation.x=.065;
   canopy(s,m,[[-1.15,.21,.94,.46,.54],[-.48,.40,1.03,.56,.61],[.28,.37,.96,.52,.57],[1.28,.19,.61,.41,.44]]);
   plan(s,m.dark,[[-.45,-1.05],[.45,-1.05],[.48,-1.54],[-.48,-1.54]],.43,.12,.03);
   for(const k of [-1,1]){
-    const cheek=[[k*.48,3.36],[k*.80,1.44],[k*1.46,-.35],[k*2.03,-1.76],[k*2.03,-2.80],[k*1.44,-2.92],[k*1.23,-1.61],[k*.63,.65]];
-    plan(s,m.plate,cheek,.333,.055,.011);
+    // The field markings conform to the declining wedge instead of sitting on a constant plane.
+    const panels=[[[.46,3.26,.207],[.73,2.61,.244],[.72,2.13,.268],[.52,2.24,.274]],
+      [[.63,2.18,.27],[.91,1.46,.312],[1.50,.11,.37],[1.10,.22,.39]],
+      [[1.12,.12,.401],[1.52,-.03,.395],[2.04,-1.44,.413],[1.66,-1.66,.464]],
+      [[1.50,-1.52,.477],[2.04,-1.47,.414],[2.08,-2.86,.383],[1.52,-2.87,.453]]];
+    for(const patch of panels){
+      const q=patch.map(([x,z,y])=>[k*x,y+.013,z]);skin(s,m.plate,q,[0,1,0]);seam(s,m,q[1],q[2],.012);
+    }
     const shoulder=[[k*.78,1.13],[k*.98,.69],[k*1.61,-.90],[k*1.46,-1.28],[k*1.18,-.65]];
     plan(s,m.skin,shoulder,.39,.031,.008);
     for(let i=0;i<6;i++){
@@ -145,12 +195,22 @@ function aWing(){
     const x=k*1.42;
     along(s,m.edge,x,.12,-2.14,.54,.64,2.10);
     along(s,m.skin,x,.15,-2.31,.57,.57,1.73);
-    along(s,m.dark,x,.18,-1.20,.46,.55,.30);
+    latheZ(s,m.edge,x,.15,-1.23,[[.46,-.08],[.53,.02],[.53,.155],[.48,.246],[.426,.246],[.40,.14],[.37,-.105]],34);
+    along(s,m.dark,x,.15,-1.27,.370,.370,.038,25);
+    for(let j=0;j<13;j++){
+      const a=j*Math.PI*2/13,ux=Math.cos(a),uy=Math.sin(a);
+      const A=[x+ux*.13,.15+uy*.13,-1.19],B=[x+ux*.394,.15+uy*.394,-1.026];
+      tube(s,m.pipe,A,B,.019,5);
+    }
+    for(const z of [-1.57,-1.93,-2.64]){
+      tube(s,m.rust,[x+k*.43,.474,z],[x+k*.46,.405,z-.21],.028);
+      box(s,m.dark,x+k*.35,.51,z,.20,.075,.067);
+    }
     for(const z of [-1.58,-2.34,-2.87])ring(s,m.edge,x,.15,z,.568,.035);
     const fin=vertical(s,m.skin,[[x-k*.12,.39],[x+k*.38,.39],[x+k*.24,1.60],[x+k*.08,1.70],[x-k*.117,1.37]],-3.15,.75,.055);
     fin.rotation.y=k*.018;
     vertical(s,m.plate,[[x-k*.04,.80],[x+k*.29,.80],[x+k*.17,1.52],[x+k*.03,1.57]],-3.15,.092,.013);
-    cap(s,m,x,.15,-3.29,.524);
+    cap(s,m,x,.15,-3.29,.524,m.warm);
     vent(s,m,k*1.12,.448,-.91,.43,.54,k*.25);
     tube(s,m.pipe,[k*1.90,.13,-1.30],[k*2.16,.17,-2.80],.044);
     for(let j=0;j<5;j++)box(s,j%2?m.edge:m.rust,k*2.22,-.068,-1.58-j*.29,.139,.146,.085);
@@ -165,9 +225,19 @@ function bWing(){
   const s=new T.Group(),m=finishes(0x929a98,0x765748);
   const spine=[[-.66,3.53],[.50,3.43],[.72,.67],[.61,-2.30],[.40,-4.21],[-.27,-4.53],[-.55,-3.76],[-.74,-.20]];
   vertical(s,m.edge,spine,-.58,1.04,.09);
-  vertical(s,m.skin,spine,.42,.24,.072);
-  const front=[[-.44,2.85],[.29,2.78],[.45,.68],[.35,-3.65],[.16,-4.26],[-.22,-4.28],[-.36,-2.33]];
-  vertical(s,m.light,front,.71,.12,.031);
+  loft(s,m,[[-4.35,.32,-.39,.44],[-3.64,.47,-.56,.69],[-2.16,.58,-.58,.79],[-.64,.69,-.60,.87],[.66,.75,-.59,.85],[2.31,.65,-.55,.74],[3.42,.49,-.46,.54]],true);
+  for(const k of [-1,1]){
+    tube(s,m.dark,[k*.525,-3.66,.38],[k*.66,-.85,.41],.038);
+    tube(s,m.rust,[k*.58,-.86,.53],[k*.57,2.72,.44],.024);
+  }
+  // Individual access doors interrupt the long forward field.
+  for(let j=0;j<7;j++){
+    const y=-3.87+j*.97,W=.20+Math.min(j,4)*.039;
+    const pts=[[-W,y,.79],[W,y+.065,.79],[W+.065,y+.82,.869],[-W-.063,y+.79,.869]];
+    skin(s,j===2||j===5?m.plate:m.light,pts,[0,0,1]);
+    seam(s,m,[-W,y,.811],[W,y+.065,.811],.018);
+    for(const k of [-1,1])along(s,m.rust,k*W,y+.14,.844,.032,.032,.038,7);
+  }
   for(let j=0;j<15;j++){
     const y=2.62-j*.44,span=.43-Math.max(0,-2-y)*.042;
     tube(s,m.edge,[-span,y,.86],[span,y,.86],.016);
@@ -177,7 +247,15 @@ function bWing(){
     tube(s,m.rust,[k*.54,2.47,.59],[k*.53,1.10,.64],.036);
     tube(s,m.pipe,[k*.43,-1.07,.81],[k*.34,-3.67,.81],.032);
     const left=[[k*.44,-.94],[k*1.04,-1.23],[k*2.93,-1.60],[k*3.21,-1.20],[k*3.12,-.73],[k*.56,-.39]];
-    vertical(s,m.skin,left,-.19,.39,.055);
+    vertical(s,m.skin,left,-.19,.39,.065);
+    alongX(s,m.edge,k*.66,-.68,.04,.29,.34,.48,22);
+    alongX(s,m.pipe,k*.909,-.68,.04,.21,.23,.12,22);
+    for(let i=0;i<7;i++){
+      const a=i*Math.PI*2/7;
+      tube(s,m.rust,[k*.49,-.68+Math.sin(a)*.294,.04+Math.cos(a)*.294],[k*.81,-.68+Math.sin(a)*.272,.04+Math.cos(a)*.272],.018);
+    }
+    tube(s,m.pipe,[k*.85,-.73,-.21],[k*2.74,-.97,-.226],.028);
+    tube(s,m.edge,[k*.95,-1.14,-.22],[k*2.79,-1.50,-.26],.030);
     vertical(s,m.plate,[[k*1.64,-.90],[k*2.89,-1.03],[k*2.79,-1.23],[k*1.53,-1.16]],.232,.065,.022);
     for(let j=0;j<8;j++){
       const x=k*(.73+j*.31),y=-.72-j*.049;
@@ -187,7 +265,12 @@ function bWing(){
     along(s,m.pipe,k*3.06,-1.14,.94,.076,.10,.41,12);
   }
   const podY=3.82;
-  along(s,m.skin,0,podY,.03,.63,.68,1.99,30);
+  latheZ(s,m.skin,0,podY,.03,[[.27,-1.027],[.43,-1.018],[.56,-.97],[.63,-.80],[.656,-.52],[.657,.59],[.617,.812],[.548,.988],[.494,1.018],[.452,.991]],40);
+  for(let j=0;j<8;j++){
+    const a=j*Math.PI/4;
+    tube(s,m.edge,[Math.cos(a)*.651,podY+Math.sin(a)*.651,-.54],[Math.cos(a)*.650,podY+Math.sin(a)*.65,.56],.018);
+    along(s,m.rust,Math.cos(a)*.548,podY+Math.sin(a)*.548,.934,.030,.030,.029,6);
+  }
   along(s,m.glass,0,podY,1.145,.445,.57,.39,18);
   ring(s,m.edge,0,podY,1.354,.445,.054,24);
   for(let j=0;j<8;j++){
@@ -200,7 +283,7 @@ function bWing(){
     along(s,m.skin,k*.64,y,-.58,.39,.44,1.77,22);
     along(s,m.edge,k*.64,y,.32,.337,.379,.20,22);
     ring(s,m.pipe,k*.64,y,-.61,.416,.032);
-    cap(s,m,k*.64,y,-1.47,.38);
+    cap(s,m,k*.64,y,-1.47,.38,m.warm);
   }
   for(let j=0;j<6;j++)box(s,j%2?m.rust:m.edge,0,.3,-.73+j*.13,.43,.39,.054);
   along(s,m.dark,0,-4.28,.44,.30,.35,.95,18);
@@ -212,7 +295,12 @@ function yWing(){
   const s=new T.Group(),m=finishes(0xaaa596,0x917041);
   const head=[[-.67,4.31],[.67,4.31],[.98,3.88],[.96,2.64],[.59,2.26],[-.59,2.26],[-.96,2.64],[-.98,3.88]];
   plan(s,m.edge,head,-.40,.20,.073);
-  plan(s,m.skin,head,-.22,.46,.10);
+  loft(s,m,[[2.25,.56,-.25,.17],[2.58,.82,-.35,.30],[2.97,.95,-.42,.36],[3.58,.91,-.37,.34],[3.98,.77,-.30,.30],[4.31,.63,-.187,.198]]);
+  for(const k of [-1,1]){
+    const A=[k*.89,.10,2.75],B=[k*.94,.089,3.75],C=[k*.75,.138,4.03];
+    seam(s,m,A,B,.021);seam(s,m,B,C,.018);
+    for(let j=0;j<5;j++)box(s,j%2?m.edge:m.dark,k*.93,.01,2.84+j*.172,.062,.121,.087);
+  }
   plan(s,m.plate,[[-.61,4.27],[.61,4.27],[.72,4.02],[.62,3.88],[-.63,3.88],[-.72,4.02]],.284,.045,.013);
   canopy(s,m,[[2.66,.32,.61,.53,.30],[3.09,.48,.64,.65,.32],[3.65,.42,.55,.61,.27],[3.88,.17,.34,.40,.246]]);
   box(s,m.edge,0,.335,2.24,1.21,.16,.25);
@@ -234,10 +322,23 @@ function yWing(){
     box(s,m.edge,k*1.43,-.05,-.04,2.02,.37,.79);
     box(s,m.skin,k*1.55,.115,-.08,1.98,.21,.59);
     box(s,m.pipe,k*1.38,.272,-.21,1.47,.079,.117);
+    for(const y of [-.28,.359]){
+      tube(s,m.rust,[k*.63,y,.08],[k*2.02,y*.62,.069],.039);
+      tube(s,m.pipe,[k*.71,y,-.275],[k*2.02,y*.62,-.31],.034);
+      for(let j=0;j<5;j++)box(s,m.edge,k*(.83+j*.243),y,-.123,.10,.083,.37);
+    }
     for(let j=0;j<9;j++){const x=.71+j*.153;box(s,m.dark,k*x,.301,.031,.055,.034,.309);}
     const x=k*2.32;
-    along(s,m.skin,x,.03,-.19,.55,.58,2.02,26);
-    along(s,m.dark,x,.03,.87,.498,.56,.27,26);
+    latheZ(s,m.skin,x,.03,-.19,[[.40,-1.04],[.51,-.96],[.556,-.74],[.574,-.56],[.582,.544],[.551,.77],[.487,1.14],[.45,1.218],[.392,1.218],[.35,1.12],[.33,.87]],38);
+    latheZ(s,m.edge,x,.03,.82,[[.34,-.07],[.35,.14],[.391,.26],[.424,.31]],28);
+    along(s,m.dark,x,.03,.794,.324,.321,.031,22);
+    for(let j=0;j<16;j++){
+      const a=j*Math.PI/8,u=Math.cos(a),v=Math.sin(a);
+      tube(s,m.pipe,[x+u*.146,.03+v*.146,.857],[x+Math.cos(a+.26)*.365,.03+Math.sin(a+.26)*.365,1.02],.014);
+      const y1=.03+v*.566,x1=x+u*.566;
+      box(s,j%4?m.edge:m.rust,x1,y1,-.482,.066,.058,.17);
+    }
+    along(s,m.pipe,x,.03,.96,.112,.147,.21,16);
     ring(s,m.pipe,x,.03,1.016,.425,.041,28);
     along(s,m.edge,x,.03,.86,.361,.40,.10,18);
     for(let j=0;j<10;j++){
@@ -250,6 +351,13 @@ function yWing(){
     along(s,m.pipe,x,.03,-1.68,.34,.31,.98);
     along(s,m.dark,x,.03,-3.95,.34,.28,.24);
     cap(s,m,x,.03,-4.14,.49);
+    for(const z of [-1.56,-2.04,-2.48,-3.41]){
+      for(let j=0;j<4;j++){
+        const a=j*Math.PI*.5+Math.PI*.25; const Y=.03+Math.sin(a)*.36,X=x+Math.cos(a)*.36;
+        box(s,m.rust,X,Y,z,.146,.142,.156);
+        tube(s,m.pipe,[X,Y,z-.118],[X+(X-x)*.345,Y+(Y-.03)*.345,z-.31],.020);
+      }
+    }
     for(let j=0;j<4;j++){
       const a=Math.PI*.25+j*Math.PI*.5,sin=Math.sin(a),cos=Math.cos(a);
       const X=x+cos*.484,Y=.03+sin*.484;
@@ -265,8 +373,13 @@ function jedi(){
   const s=new T.Group(),m=finishes(0xb0a99c,0x6e4546);
   const delta=[[-2.43,-3.09],[2.43,-3.09],[2.65,-2.51],[1.90,-.09],[1.16,2.00],[.12,4.43],[-.12,4.43],[-1.16,2.00],[-1.90,-.09],[-2.65,-2.51]];
   plan(s,m.edge,delta,-.29,.32,.08);
-  plan(s,m.skin,delta,-.02,.27,.068);
-  plan(s,m.plate,[[-.79,-3.06],[.79,-3.06],[.54,-1.22],[.41,1.68],[.10,4.19],[-.10,4.19],[-.39,1.70],[-.55,-1.23]],.25,.068,.011);
+  loft(s,m,[[-3.10,2.41,-.20,.28],[-2.56,2.65,-.26,.36],[-1.61,2.24,-.31,.425],[-.59,1.91,-.322,.415],[.56,1.51,-.275,.34],[1.76,1.09,-.24,.272],[2.85,.62,-.165,.187],[3.80,.224,-.106,.123],[4.44,.089,-.054,.07]]);
+  const focus=[[-3.05,.73,.295],[-2.25,.62,.408],[-1.18,.54,.467],[-.2,.455,.402],[.95,.365,.329],[1.93,.23,.278],[3.02,.169,.191],[4.21,.070,.111]];
+  for(let j=0;j<focus.length-1;j++){
+    const [z,w,h]=focus[j],[Z,W,H]=focus[j+1];
+    skin(s,m.plate,[[-w,h,z],[w,h,z],[W,H,Z],[-W,H,Z]],[0,1,0]);
+    seam(s,m,[-w,h+.006,z],[w,h+.006,z],.012);
+  }
   plan(s,m.light,[[-.60,-2.67],[.60,-2.67],[.71,-2.27],[.62,-1.78],[-.62,-1.78],[-.71,-2.27]],.31,.105,.029);
   canopy(s,m,[[-2.18,.28,.75,.53,.39],[-1.55,.47,.91,.65,.45],[-.77,.45,.80,.59,.41],[-.04,.18,.36,.36,.32]]);
   const droidX=-1.01,droidZ=-.55;
@@ -275,16 +388,27 @@ function jedi(){
   mesh(s,new T.SphereGeometry(.258,22,14,0,Math.PI*2,0,Math.PI*.5),m.light,droidX,.393,droidZ);
   box(s,m.glass,droidX,.574,droidZ+.214,.13,.115,.07);
   for(const k of [-1,1]){
-    const tile=[[k*2.48,-2.51],[k*1.31,-1.62],[k*.83,-.64],[k*1.12,-.55],[k*1.58,-1.53],[k*2.22,-2.77]];
-    plan(s,m.plate,tile,.26,.037,.009);
+    const sill=[[1.02,.413,-.61],[1.25,.38,-1.25],[2.24,.29,-2.62],[2.06,.28,-2.87],[1.45,.346,-1.84]];
+    const plate=sill.map(([v,y,z])=>[k*v,y,z]);
+    skin(s,m.plate,plate,[0,1,0]);seam(s,m,plate[0],plate[1],.017);
+    seam(s,m,[k*1.16,.337,.79],[k*2.38,.260,-2.23],.023);
+    tube(s,m.edge,[k*.64,.384,-.18],[k*1.96,.322,-2.55],.018);
+    for(let j=0;j<5;j++){
+      const x=k*(.88+j*.235),z=-1.68-j*.207;
+      const y=.424-j*.023;
+      nuts(s,m,x,z,y,.16,.23);
+    }
     for(let j=0;j<8;j++){
       const a=j/8,x=k*(.38+a*1.52),z=2.76-a*5.67;
       tube(s,m.edge,[x,.30,z],[x+k*(.20+a*.41),.29,z-.19],.011,5);
       if(j%2===0)nuts(s,m,x,z,.337,.13,.20);
     }
     vent(s,m,k*1.44,.305,-2.47,.47,.66,k*.15);
-    along(s,m.dark,k*1.19,-.125,-2.54,.388,.42,1.19,22);
-    along(s,m.light,k*1.19,-.125,-2.76,.378,.36,.74,22);
+    latheZ(s,m.light,k*1.19,-.125,-2.56,[[.32,-.53],[.391,-.45],[.414,-.31],[.413,-.052],[.37,.167],[.32,.338],[.267,.444],[.218,.405],[.202,.30]],32);
+    for(let j=0;j<10;j++){
+      const a=j*Math.PI/5;
+      box(s,j%3?m.edge:m.rust,k*1.19+Math.cos(a)*.405,-.125+Math.sin(a)*.405,-2.583,.063,.080,.13);
+    }
     cap(s,m,k*1.19,-.125,-3.19,.341);
     ring(s,m.edge,k*1.19,-.125,-2.825,.36,.030);
     tube(s,m.rust,[k*.46,-.372,1.29],[k*1.83,-.373,-2.42],.036);

@@ -119,3 +119,12 @@ main.frame>section:not(.hero),main.frame>.system-rail{width:min(calc(100% - 3rem
 .hero .intro .archive-long-title{white-space:normal;overflow-wrap:anywhere;text-wrap:balance;font-size:clamp(1.8rem,3.8vw,4.2rem)}
 .catalog li.available-ship{padding:0}.available-ship a{display:flex;width:100%;gap:.7rem;justify-content:space-between;align-items:baseline;padding:.8rem .48rem}
 @media(max-width:720px){.ship-picker select{width:min(48vw,12rem);font-size:.59rem;padding-inline:.30rem}.ship-picker button{font-size:.56rem;padding-inline:.27rem}.ship-switch .ship-step{min-width:26px}.hero .intro .archive-long-title{font-size:clamp(1.46rem,5.2vw,2.65rem);max-width:83vw}.system-rail{gap:.3rem}.system-rail>span:first-child{white-space:nowrap}}
+
+/* The inspected detail must not be covered by its own information panel. */
+.hero .plate .part-panel.is-active{padding-right:2.75rem}
+.part-close{position:absolute;right:.22rem;top:.2rem;pointer-events:auto;display:grid;place-items:center;width:44px;height:44px;border:0;background:transparent;color:var(--amber);cursor:pointer;font:1.45rem/1 var(--mono)}
+.part-close[hidden]{display:none}.part-close:hover{color:var(--ink)}
+@media(min-width:721px){
+  .hero:has(.part-panel.is-active) .intro{visibility:hidden}
+  .hero .plate .part-panel.is-active{left:var(--gutter);right:auto;bottom:clamp(5.2rem,12vh,9rem);width:min(34vw,25rem)}
+}
