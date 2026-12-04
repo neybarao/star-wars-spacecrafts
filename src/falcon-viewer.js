@@ -5,7 +5,9 @@ import { buildFalcon, points as falconPoints } from './falcon-model.js';
 
 export async function mountFalcon(meta=null) {
   let buildModel=buildFalcon,points=falconPoints;
-  if(meta){
+  if(meta?.build){
+    buildModel=meta.build;points=meta.points;
+  }else if(meta){
     const fighters=await import('./fighter-models.js');
     [buildModel,points]=meta.id==='x-wing'?[fighters.buildXWing,fighters.xWingPoints]:[fighters.buildTIE,fighters.tiePoints];
   }
@@ -77,12 +79,45 @@ export async function mountFalcon(meta=null) {
   const fill=new T.DirectionalLight(0x8dbaff,.80);fill.position.set(2,-5,-3);scene.add(fill);
   const engineLight=new T.PointLight(0x50aaff,13,4.2,2);engineLight.position.set(0,-.13,-3.81);scene.add(engineLight);
   const orbit=new OrbitControls(camera,renderer.domElement);
-  orbit.enablePan=false;orbit.minDistance=4;orbit.maxDistance=34;
+  orbit.enablePan=false;orbit.minDistance=meta?.id==='death-star'?5:4;orbit.maxDistance=34;
   const homeView=new T.Vector3(...(meta?.home??[10,9,13])), homeTarget=new T.Vector3(...(meta?.target??[.18,0,.52]));
   const mobile=matchMedia('(max-width: 720px)');
   const hero=stage.closest('.hero');
   const fullButton=controlsBar.querySelector('[data-view="fullscreen"]');
-  const home=()=>homeView.clone().sub(homeTarget).multiplyScalar(mobile.matches?Math.max(1.16,Math.min(1.55,.84/Math.max(.5,stage.clientWidth/stage.clientHeight))):.77).add(homeTarget);
+  const box=new T.Box3().setFromObject(ship);
+  const bounds=[];
+  if(meta?.id==='death-star'){
+    // A bounding cube overestimates the projection of a spherical station.
+    const center=box.getCenter(new T.Vector3()),radius=box.getSize(new T.Vector3()).x*.50;
+    for(let row=0;row<=14;row++)for(let col=0;col<24;col++){
+      bounds.push(new T.Vector3().setFromSphericalCoords(radius,Math.PI*row/14,Math.PI*2*col/24).add(center));
+    }
+  }else{
+    for(const x of [box.min.x,box.max.x])for(const y of [box.min.y,box.max.y])for(const z of [box.min.z,box.max.z])bounds.push(new T.Vector3(x,y,z));
+  }
+  const fittingCamera=new T.PerspectiveCamera(34,1,.1,100);
+  const fit=(position,target)=>{
+    if(!meta?.build)return position;
+    const w=Math.max(1,stage.clientWidth),h=Math.max(1,stage.clientHeight);
+    const vector=position.clone().sub(target);
+    fittingCamera.aspect=w/h;
+    fittingCamera.setViewOffset(w,h,mobile.matches?0:-Math.round(w*.15),-Math.round(h*(mobile.matches?.043:.015)),w,h);
+    const center=new T.Vector3(),v=new T.Vector3();
+    for(let i=0;i<4;i++){
+      fittingCamera.position.copy(target).add(vector);fittingCamera.lookAt(target);
+      fittingCamera.updateMatrixWorld();
+      center.copy(target).project(fittingCamera);
+      let factor=1;
+      for(const point of bounds){
+        v.copy(point).project(fittingCamera);
+        factor=Math.max(factor,Math.abs(v.x-center.x)/(mobile.matches?.85:.61),Math.abs(v.y-center.y)/(mobile.matches?.62:.76));
+      }
+      if(factor<=1.02)break;
+      vector.multiplyScalar(Math.min(factor*1.01,1.45));
+    }
+    return vector.clampLength(11,32).add(target);
+  };
+  const home=()=>fit(homeView.clone().sub(homeTarget).multiplyScalar(mobile.matches?Math.max(1.16,Math.min(1.55,.84/Math.max(.5,stage.clientWidth/stage.clientHeight))):.77).add(homeTarget),homeTarget);
   camera.position.copy(home());orbit.target.copy(homeTarget);orbit.update();
   // Intercept before OrbitControls sees any wheel event without cancelling
   // the browser default: wheel and trackpad scroll must move the page.
@@ -129,7 +164,7 @@ export async function mountFalcon(meta=null) {
       const target=homeTarget.clone();
       const pos=action==='top'?new T.Vector3(.01,18,-.04):new T.Vector3(7,5,-14);
       if(mobile.matches)pos.multiplyScalar(1.18);
-      move(pos,target);
+      move(fit(pos,target),target);
     }
   });
   const keyListener=e=>{
@@ -147,7 +182,7 @@ export async function mountFalcon(meta=null) {
   const ray=new T.Raycaster(), dir=new T.Vector3(), projected=new T.Vector3();
   // Test visibility only against substantial hull pieces, not tiny detailing.
   const blockers=[];
-  ship.traverse(x=>{if(x.isMesh&&['LatheGeometry','ExtrudeGeometry','SphereGeometry'].includes(x.geometry.type))blockers.push(x);});
+  ship.traverse(x=>{if(x.isMesh&&(x.userData.occluder||x.userData.occludesHotspots||['LatheGeometry','ExtrudeGeometry','SphereGeometry'].includes(x.geometry.type)))blockers.push(x);});
   scene.updateMatrixWorld(true);
   function layoutMarkers(){
     const w=stage.clientWidth,h=stage.clientHeight;

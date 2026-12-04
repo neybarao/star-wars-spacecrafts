@@ -1,46 +1,50 @@
 import './style.css';
-import { applyShip, availableShips, currentShip, shipLink } from './ship-archive.js';
-applyShip(currentShip);
-for(const link of document.querySelectorAll('.ship-switch a')){
-  link.href=shipLink(link.dataset.shipId);
-  if(link.dataset.shipId===(currentShip?.id??''))link.setAttribute('aria-current','page');
-}
+import { applyShip, loadShip, shipLink } from './ship-archive.js';
+import { archiveGroups, selectShipFrom } from './ship-registry.js';
 
-const groups = [
-  ['Caças e naves icônicas', [
-    'Millennium Falcon', 'X-wing', 'TIE Fighter', 'A-wing', 'B-wing', 'Y-wing', 'Jedi Starfighter',
-    'Razor Crest', 'Slave I (classe Firespray)', 'Ghost', 'Sith Infiltrator / Scimitar',
-  ]],
-  ['Naves capitais e estações', [
-    'Star Destroyer', 'Super Star Destroyer / Executor', 'Death Star', 'Tantive IV', 'Home One',
-    'Invisible Hand', 'Venator-class Star Destroyer',
-  ]],
-];
-const catalog = document.querySelector('#catalog-groups');
-for (const [title, ships] of groups) {
-  const group = document.createElement('section');
-  const heading = document.createElement('h3');
-  const list = document.createElement('ul');
-  heading.textContent = title;
-  for (const ship of ships) {
-    const item = document.createElement('li');
-    if (availableShips.has(ship)) {
-      const id=availableShips.get(ship);
-      const link=document.createElement('a');
-      link.href=shipLink(id);link.textContent=ship;
-      if ((currentShip?.id??'')===id)link.setAttribute('aria-current','page');
-      const flag=document.createElement('span');flag.textContent='Explorar 3D ↗';
-      item.classList.add('available-ship');item.append(link,flag);
-    } else item.textContent=ship;
-    list.append(item);
+const selectedId=selectShipFrom(location.search);
+const catalog=document.querySelector('#catalog-groups');
+const picker=document.querySelector('.ship-picker');
+const select=picker.querySelector('select');
+select.replaceChildren();
+picker.action=shipLink('');
+const sequence=archiveGroups.flatMap(([,ships])=>ships);
+const selectedIndex=sequence.findIndex(([id])=>id===selectedId);
+for(const [name,ships] of archiveGroups){
+  const options=document.createElement('optgroup');options.label=name;
+  const group=document.createElement('section');
+  const heading=document.createElement('h3');heading.textContent=name;
+  const list=document.createElement('ul');
+  for(const [id,label,short] of ships){
+    const option=new Option(short??label,id,false,id===selectedId);
+    options.append(option);
+    const item=document.createElement('li');item.className='available-ship';
+    const link=document.createElement('a');link.href=shipLink(id);link.textContent=label;
+    if(id===selectedId)link.setAttribute('aria-current','page');
+    const flag=document.createElement('span');flag.textContent='Explorar 3D ↗';flag.setAttribute('aria-hidden','true');
+    link.append(flag);item.append(link);list.append(item);
   }
-  group.append(heading, list);
-  catalog.append(group);
+  select.append(options);
+  group.append(heading,list);catalog.append(group);
 }
-
-const status = document.querySelector('#falcon-status');
-import('./falcon-viewer.js')
-  .then(({ mountFalcon }) => mountFalcon(currentShip))
-  .catch(() => {
-    status.textContent = 'Não foi possível carregar o 3D. A ilustração continua disponível.';
+for(const [direction,inc] of [['previous',-1],['next',1]]){
+  const [id,label]=sequence[(selectedIndex+inc+sequence.length)%sequence.length];
+  const link=document.querySelector('[data-ship-step="'+direction+'"]');
+  link.href=shipLink(id);
+  link.setAttribute('aria-label',(inc<0?'Nave anterior: ':'Próxima nave: ')+label);
+  link.title=label;
+}
+const status=document.querySelector('#falcon-status');
+if(selectedId){
+  document.querySelector('.hero').classList.add('ship-loading');
+  document.querySelector('#falcon-title').textContent=sequence[selectedIndex][1];
+}
+Promise.all([loadShip(selectedId),import('./falcon-viewer.js')])
+  .then(([meta,{mountFalcon}])=>{
+    applyShip(meta);
+    document.querySelector('.hero').classList.remove('ship-loading');
+    return mountFalcon(meta);
+  })
+  .catch(()=>{
+    status.textContent='Não foi possível carregar o 3D desta nave. Recarregue a página para tentar novamente.';
   });

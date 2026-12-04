@@ -13,11 +13,15 @@
       <nav class="archive-nav" aria-label="Navegação do arquivo"><a href="#nave">Visor</a><a href="#chronicle-title">História</a><a href="#indice">Índice <span aria-hidden="true">↗</span></a></nav>
     </header>
     <main class="frame">
-      <div class="system-rail" aria-label="Identificação do registro"><span><i aria-hidden="true"></i> Ficha 001 / 018</span><nav class="ship-switch" aria-label="Naves disponíveis em 3D">
-        <a href="./" data-ship-id="">Falcon</a>
-        <a href="?nave=x-wing" data-ship-id="x-wing">X-wing</a>
-        <a href="?nave=tie-fighter" data-ship-id="tie-fighter">TIE Fighter</a>
-      </nav><span>Registro externo · Episódio IV</span></div>
+      <div class="system-rail" aria-label="Identificação do registro"><span><i aria-hidden="true"></i> Ficha 001 / 018</span><nav class="ship-switch" aria-label="Selecionar nave no atlas">
+        <a class="ship-step" data-ship-step="previous" href="./" aria-label="Nave anterior">←</a>
+        <form method="get" class="ship-picker">
+          <label class="ship-visually-hidden" for="ship-select">Escolher nave</label>
+          <select id="ship-select" name="nave"><option value="">Millennium Falcon</option></select>
+          <button type="submit">Abrir</button>
+        </form>
+        <a class="ship-step" data-ship-step="next" href="?nave=x-wing" aria-label="Próxima nave">→</a>
+      </nav><span class="record-note">Registro externo / Falcon</span></div>
       <section class="hero" id="nave" aria-labelledby="falcon-title">
         <div class="intro">
           <p class="eyebrow dossier-label"><span aria-hidden="true">▰▰</span> Arquivo de bordo / 001</p>
@@ -90,7 +94,7 @@
       <section class="catalog" id="indice" aria-labelledby="catalog-title">
         <p class="eyebrow section-index">03 / Catálogo de naves</p>
         <h2 id="catalog-title">Índice de naves</h2>
-        <p class="catalog-note">18 entradas no índice. Explore a Millennium Falcon, o X-wing e o TIE Fighter em 3D.</p>
+        <p class="catalog-note">Explore as 18 naves e estações do arquivo. Cada ficha tem um modelo 3D e pontos de inspeção.</p>
         <div id="catalog-groups"></div>
       </section>
     </main>

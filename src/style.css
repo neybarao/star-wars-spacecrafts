@@ -108,3 +108,14 @@ main.frame>section:not(.hero),main.frame>.system-rail{width:min(calc(100% - 3rem
 .ship-switch a[aria-current=page],.ship-switch a:hover{color:var(--amber);border-color:#f2bc618f;background:#31261b}
 @media(max-width:720px){.system-rail>span:last-child{display:none}.ship-switch a{min-height:36px;padding-inline:.42rem}.hero{min-height:clamp(35rem,calc(100svh - 6.8rem),60rem)}.hero:fullscreen{min-height:0}}
 .hero .stats dd{white-space:normal;overflow-wrap:normal;line-height:1.2}
+
+.ship-visually-hidden{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.ship-switch{align-items:stretch;flex-wrap:nowrap}.ship-picker{display:flex;gap:.25rem;align-items:stretch;margin:0}
+.ship-picker select,.ship-picker button{border:1px solid #577791;background:#172839;color:var(--ink);border-radius:2px;font:650 .69rem/1.2 var(--mono);min-height:36px;padding:.35rem .55rem}
+.ship-picker select{width:clamp(9rem,24vw,17rem);max-width:50vw}.ship-picker button{cursor:pointer;text-transform:uppercase;color:var(--amber)}
+.ship-switch .ship-step{min-width:36px;padding-inline:.35rem;justify-content:center;font-size:.94rem;color:var(--sensor)}
+.ship-picker select:focus-visible,.ship-picker button:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+.ship-loading .falcon-poster,.ship-loading .intro .lede,.ship-loading .intro .stats,.ship-loading .intro .reference{visibility:hidden}
+.hero .intro .archive-long-title{white-space:normal;overflow-wrap:anywhere;text-wrap:balance;font-size:clamp(1.8rem,3.8vw,4.2rem)}
+.catalog li.available-ship{padding:0}.available-ship a{display:flex;width:100%;gap:.7rem;justify-content:space-between;align-items:baseline;padding:.8rem .48rem}
+@media(max-width:720px){.ship-picker select{width:min(48vw,12rem);font-size:.59rem;padding-inline:.30rem}.ship-picker button{font-size:.56rem;padding-inline:.27rem}.ship-switch .ship-step{min-width:26px}.hero .intro .archive-long-title{font-size:clamp(1.46rem,5.2vw,2.65rem);max-width:83vw}.system-rail{gap:.3rem}.system-rail>span:first-child{white-space:nowrap}}

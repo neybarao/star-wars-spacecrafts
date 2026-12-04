@@ -1,8 +1,9 @@
 # Starship Archive
 
-Experimento independente de fã: um atlas visual das naves de Star Wars. A versão atual inclui modelos 3D procedurais de estudo da Millennium Falcon, do X-wing e do TIE Fighter, pontos de inspeção específicos e o índice das 18 entradas. O visor ocupa toda a abertura da página e pode entrar no modo de tela cheia quando o navegador oferece suporte. Quando WebGL 2 não estiver disponível, a ilustração e o índice de peças continuam utilizáveis.
+Experimento independente de fã: um atlas visual das naves de Star Wars. O catálogo completo reúne 18 modelos 3D de naves e estações, cada um com ficha, enquadramento próprio e pontos de inspeção. As escalas do visor são individuais e não representam comparação de tamanho. O visor pode entrar em tela cheia quando o navegador permite. Quando WebGL 2 não estiver disponível, continuam acessíveis a ilustração, a ficha e o índice de peças.
 
 - Desenvolvimento: npm ci && npm run dev
 - Build de produção: npm run build
+- Validação do catálogo: node scripts/verify-fleet.mjs
 - Publicação: GitHub Actions em pushes para main; em Settings → Pages, selecione GitHub Actions como Source.
 - [Especificação inicial](docs/spec.md)

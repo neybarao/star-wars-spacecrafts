@@ -1,3 +1,5 @@
+import { fallbackPoster, loadFleetEntry } from './ship-registry.js';
+
 const archive = {
   'x-wing':{
     id:'x-wing', name:'X-wing', serial:'002', short:'X-WING',
@@ -27,12 +29,11 @@ const archive = {
   },
 };
 
-export const availableShips = new Map([
-  ['Millennium Falcon',''],
-  ...Object.values(archive).map(ship=>[ship.rowLabel,ship.id]),
-]);
-const requestedShip=new URLSearchParams(location.search).get('nave');
-export const currentShip=Object.hasOwn(archive,requestedShip)?archive[requestedShip]:null;
+export async function loadShip(id){
+  if(!id)return null;
+  if(Object.hasOwn(archive,id))return archive[id];
+  return loadFleetEntry(id);
+}
 export function shipLink(id){return import.meta.env.BASE_URL+(id?'?nave='+encodeURIComponent(id):'');}
 
 export function applyShip(ship){
@@ -41,21 +42,24 @@ export function applyShip(ship){
   const write=(s,value)=>{const el=get(s);if(el)el.textContent=value;};
   const head=get('#falcon-title');
   head.replaceChildren(document.createTextNode(ship.name));
+  head.classList.toggle('archive-long-title',ship.name.length>13);
   const dot=document.createElement('span');dot.textContent='.';head.append(dot);
   document.title=ship.name+' · Starship Archive';
   get('meta[name="description"]').content=ship.summary;
   write('.system-rail span:first-child','Ficha '+ship.serial+' / 018');
+  write('.system-rail .record-note','Registro externo / '+ship.short);
   write('.dossier-label','Arquivo de bordo / '+ship.serial);
   write('.lede',ship.summary);
   write('.stats div:nth-child(1) dd',ship.type);
+  write('.stats div:nth-child(2) dt',ship.sizeLabel??'Comprimento');
   write('.stats div:nth-child(2) dd',ship.length);
   write('.stats div:nth-child(3) dt',ship.context[0]);
   write('.stats div:nth-child(3) dd',ship.context[1]);
   get('.reference').href=ship.official;
-  write('.plate-top span:last-child',ship.short+' / EP. IV');
+  write('.plate-top span:last-child',ship.short+' / '+ship.serial);
   write('#inspection-title','Explore: '+ship.name);
   const poster=get('.falcon-poster');
-  poster.innerHTML='<title id="diagram-title">Esboço de '+ship.name+'</title>'+ship.poster;
+  poster.innerHTML='<title id="diagram-title">Silhueta esquemática: '+ship.name+'</title>'+(ship.poster||fallbackPoster(ship.id));
   const [heading,rows]=ship.story;
   write('#chronicle-title',heading);
   document.querySelectorAll('.chronicle-grid article').forEach((item,i)=>{
