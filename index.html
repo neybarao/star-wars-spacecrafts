@@ -9,24 +9,29 @@
   </head>
   <body>
     <header class="masthead frame">
-      <a class="brand" href="./"><span aria-hidden="true">✦</span> Starship Archive</a>
-      <a href="#indice">Índice de naves <span aria-hidden="true">↘</span></a>
+      <a class="brand" href="./"><span class="archive-mark" aria-hidden="true">✦</span><span>Starship Archive<small>Arquivo de naves</small></span></a>
+      <nav class="archive-nav" aria-label="Navegação do arquivo"><a href="#nave">Visor</a><a href="#chronicle-title">História</a><a href="#indice">Índice <span aria-hidden="true">↗</span></a></nav>
     </header>
     <main class="frame">
-      <section class="hero" aria-labelledby="falcon-title">
+      <div class="system-rail" aria-label="Identificação do registro"><span><i aria-hidden="true"></i> Ficha 001 / 018</span><span>Universo / Star Wars</span><span>Registro externo · Episódio IV</span></div>
+      <section class="hero" id="nave" aria-labelledby="falcon-title">
         <div class="intro">
-          <p class="eyebrow"><span></span> Atlas de naves / 001</p>
+          <p class="eyebrow dossier-label"><span aria-hidden="true">▰▰</span> Arquivo de bordo / 001</p>
           <h1 id="falcon-title">Millennium<br>Falcon<span>.</span></h1>
           <p class="lede">Um cargueiro modificado que ganhou um lugar na história da Aliança Rebelde.</p>
           <dl class="stats">
             <div><dt>Classe</dt><dd>YT-1300</dd></div>
             <div><dt>Comprimento</dt><dd>34,75 m</dd></div>
+            <div><dt>Origem</dt><dd>Corellia</dd></div>
           </dl>
           <a class="reference" href="https://www.starwars.com/databank/millennium-falcon/">Consultar a ficha oficial ↗</a>
         </div>
         <figure class="plate">
-          <div class="plate-top"><span>PRANCHA 001</span><span>EXTERIOR / EP. IV</span></div>
-          <div class="falcon-stage" data-falcon-stage><svg class="falcon-poster" viewBox="0 0 460 360" role="img" aria-labelledby="diagram-title" xmlns="http://www.w3.org/2000/svg">
+          <div class="plate-top"><span><i aria-hidden="true"></i> Scanner de casco</span><span>FALCON / EP. IV</span></div>
+          <div class="falcon-stage" data-falcon-stage>
+            <div class="scanner-reticle" aria-hidden="true"><i></i><i></i><i></i><i></i><b></b></div>
+            <span class="scanner-axis" aria-hidden="true">X / Y / Z</span>
+            <svg class="falcon-poster" viewBox="0 0 460 360" role="img" aria-labelledby="diagram-title" xmlns="http://www.w3.org/2000/svg">
             <title id="diagram-title">Esboço da Millennium Falcon em vista superior</title>
             <g fill="none" stroke="#6d6c69" stroke-width="1" opacity=".27"><path d="M230 26v308M29 180h402"/><circle cx="230" cy="180" r="142" stroke-dasharray="2 6"/><circle cx="230" cy="180" r="118"/></g>
             <g transform="rotate(-28 230 180)" fill="#262b32" stroke="#b8b1a5" stroke-width="1.3" stroke-linejoin="round">
@@ -43,10 +48,12 @@
             <div class="falcon-markers"></div>
           </div>
           <figcaption id="falcon-status">Preparando o visualizador…</figcaption>
-          <div class="falcon-controls" hidden>
+          <div class="falcon-controls" hidden aria-label="Controles do scanner"><span aria-hidden="true" class="controls-label">Câmera</span>
             <button type="button" data-view="in" aria-label="Aproximar">+</button>
             <button type="button" data-view="out" aria-label="Afastar">−</button>
             <button type="button" data-view="reset">Restaurar vista</button>
+            <button type="button" data-view="top">De cima</button>
+            <button type="button" data-view="rear">Pela traseira</button>
           </div>
         <div class="part-panel">
           <p class="eyebrow" id="part-label">01 / 05</p>
@@ -57,14 +64,26 @@
       </section>
       <section class="inspection" aria-labelledby="inspection-title">
         <div>
-          <p class="eyebrow">Anatomia / 001</p>
+          <p class="eyebrow section-index">01 / Anatomia</p>
           <h2 id="inspection-title">Explore a Falcon</h2>
           <div class="part-list" aria-label="Partes da Falcon"></div>
         </div>
 
       </section>
+      <section class="chronicle" aria-labelledby="chronicle-title">
+        <div class="chronicle-intro">
+          <p class="eyebrow section-index">02 / Histórico de bordo</p>
+          <h2 id="chronicle-title">De cargueiro a lenda rebelde</h2>
+        </div>
+        <div class="chronicle-grid">
+          <article><p class="eyebrow">01 / Origem</p><h3>A nave de Lando</h3><p>Lando Calrissian modificou o cargueiro para servir de casa durante suas viagens. Depois da Corrida de Kessel, Han Solo ganhou a nave dele em uma partida de sabacc.</p></article>
+          <article><p class="eyebrow">02 / Episódio IV</p><h3>Uma viagem a Alderaan</h3><p>Obi-Wan contratou Han e Chewbacca para levá-lo a Alderaan. Mais tarde, os dois voltaram à batalha e tiraram Darth Vader da cola de Luke, abrindo caminho para o disparo que destruiu a primeira Estrela da Morte.</p></article>
+          <article><p class="eyebrow">03 / Curiosidade</p><h3>Menos de 12 parsecs</h3><p>Parsec mede distância, não tempo. A façanha na Corrida de Kessel ficou conhecida pelo trajeto curto que a Falcon conseguiu percorrer.</p></article>
+        </div>
+        <p class="chronicle-sources"><a href="https://www.starwars.com/databank/millennium-falcon/">Databank da Falcon ↗</a><a href="https://www.starwars.com/news/ships-of-the-galaxy-the-millennium-falcon">Ships of the Galaxy ↗</a></p>
+      </section>
       <section class="catalog" id="indice" aria-labelledby="catalog-title">
-        <p class="eyebrow">A coleção</p>
+        <p class="eyebrow section-index">03 / Catálogo de naves</p>
         <h2 id="catalog-title">Índice de naves</h2>
         <p class="catalog-note">18 entradas no índice. A Millennium Falcon já pode ser explorada em 3D.</p>
         <div id="catalog-groups"></div>

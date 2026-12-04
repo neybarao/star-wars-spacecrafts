@@ -60,8 +60,9 @@ export function mountFalcon() {
   const ship=buildFalcon();scene.add(ship);
   scene.add(new T.HemisphereLight(0xbfd6f2,0x59463b,1.53));
   const key=new T.DirectionalLight(0xe7efff,2.65);key.position.set(3,8,5);scene.add(key);
-  const rim=new T.DirectionalLight(0xffbd79,1.65);rim.position.set(-5,3,-5);scene.add(rim);
-  const fill=new T.DirectionalLight(0x8dbaff,1.15);fill.position.set(2,-5,-3);scene.add(fill);
+  const rim=new T.DirectionalLight(0xffbd79,2.1);rim.position.set(-5,3,-5);scene.add(rim);
+  const fill=new T.DirectionalLight(0x8dbaff,.86);fill.position.set(2,-5,-3);scene.add(fill);
+  const engineLight=new T.PointLight(0x50aaff,13,4.2,2);engineLight.position.set(0,-.13,-3.81);scene.add(engineLight);
   const orbit=new OrbitControls(camera,renderer.domElement);
   orbit.enablePan=false;orbit.minDistance=4;orbit.maxDistance=34;
   const homeView=new T.Vector3(10,11,13), homeTarget=new T.Vector3(.18,0,.52);
@@ -103,6 +104,13 @@ export function mountFalcon() {
     if(action==='in')zoom(.83);
     if(action==='out')zoom(1.2);
     if(action==='reset'){clear();move(home(),homeTarget.clone());}
+    if(action==='top'||action==='rear'){
+      clear();
+      const target=homeTarget.clone();
+      const pos=action==='top'?new T.Vector3(.01,18,-.04):new T.Vector3(7,5,-14);
+      if(mobile.matches)pos.multiplyScalar(1.18);
+      move(pos,target);
+    }
   });
   const keyListener=e=>{
     if(e.key==='Escape'&&active!==-1){e.preventDefault();clear(true);return;}
