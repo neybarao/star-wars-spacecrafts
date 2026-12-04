@@ -3,7 +3,29 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 // Shared original painted-metal finish. The texture only changes surface finish;
 // all large joints, ribs and engine details are actual geometry.
-let finishes;
+let finishes,solarMaps;
+function panelMaps(){
+  if(typeof document==='undefined')return {};
+  if(solarMaps)return solarMaps;
+  const panel=document.createElement('canvas');panel.width=512;panel.height=768;
+  const ctx=panel.getContext('2d');
+  if(!ctx)return {};
+  const columns=19, rows=34, cw=panel.width/columns, rh=panel.height/rows;
+  ctx.fillStyle='#40434b';ctx.fillRect(0,0,panel.width,panel.height);
+  for(let y=0;y<rows;y++)for(let x=0;x<columns;x++){
+    const q=(x*31+y*19+x*y*11)%17,base=125+q;
+    const ca=x*cw+1.25,cb=y*rh+1.25;
+    const fill=ctx.createLinearGradient(ca,cb,ca+cw,cb+rh);
+    fill.addColorStop(0,'rgb('+(base-18)+','+(base-7)+','+(base+4)+')');
+    fill.addColorStop(1,'rgb('+(base+5)+','+(base+12)+','+(base+19)+')');
+    ctx.fillStyle=fill;ctx.fillRect(ca,cb,cw-2.5,rh-2.5);
+    ctx.fillStyle='#a9c4d555';
+    for(let line=1;line<=4;line++)ctx.fillRect(ca+1.5,cb+line*(rh-2.0)/5,cw-5.1,.46);
+    ctx.fillStyle='#d4d4c8a0';ctx.fillRect(ca+cw*.51,cb+1,.75,rh-4.8);
+  }
+  const tex=new T.CanvasTexture(panel);tex.colorSpace=T.SRGBColorSpace;tex.anisotropy=4;
+  return solarMaps={tex};
+}
 function finishMaps(){
   if(typeof document==='undefined')return {};
   if(finishes)return finishes;
@@ -96,17 +118,31 @@ function slab(parent,material,polygon,depth,x,y,z,rotation=-Math.PI/2){
   const o=place(parent,new T.ExtrudeGeometry(shape,{depth,bevelEnabled:false}),material,x,y,z);
   o.rotation.x=rotation;return o;
 }
+function poly(parent,material,coords,normal,uvs=null){
+  const positions=coords.flat(),indices=[];
+  const vec=coords.map(p=>new T.Vector3(...p));
+  for(let j=1;j<coords.length-1;j++){
+    const a=vec[j].clone().sub(vec[0]).cross(vec[j+1].clone().sub(vec[0]));
+    if(a.dot(new T.Vector3(...normal))>=0)indices.push(0,j,j+1);else indices.push(0,j+1,j);
+  }
+  const g=new T.BufferGeometry();
+  g.setAttribute('position',new T.Float32BufferAttribute(positions,3));
+  g.setAttribute('uv',new T.Float32BufferAttribute(uvs??coords.flatMap(([x,y,z])=>[x*.155+.5,z*.167+.5]),2));
+  g.setIndex(indices);g.computeVertexNormals();
+  return place(parent,g,material);
+}
 function hull(parent,material,sections){
   const verts=[],ind=[],uv=[];
   for(const [z,w,y,h] of sections){
-    verts.push(-w,y-h,z,w,y-h,z,w,y+h,z,-w,y+h,z);
-    uv.push(.07,(z+3)/8,.40,(z+3)/8,.74,(z+3)/8,.99,(z+3)/8);
+    const b=w*.17,c=h*.30;
+    const cross=[[-w+b,y-h],[w-b,y-h],[w,y-h+c],[w,y+h-c],[w-b,y+h],[-w+b,y+h],[-w,y+h-c],[-w,y-h+c]];
+    cross.forEach(([x,y1],i)=>{verts.push(x,y1,z);uv.push(i/7,(z+3)/8);});
   }
-  for(let i=0;i<sections.length-1;i++)for(let j=0;j<4;j++){
-    const a=i*4+j,b=i*4+(j+1)%4;ind.push(a,b,b+4,a,b+4,a+4);
+  for(let i=0;i<sections.length-1;i++)for(let j=0;j<8;j++){
+    const a=i*8+j,b=i*8+(j+1)%8;ind.push(a,b,b+8,a,b+8,a+8);
   }
-  const l=verts.length/3-4;
-  ind.push(0,2,1,0,3,2,l,l+1,l+2,l,l+2,l+3);
+  const l=verts.length/3-8;
+  for(let i=1;i<7;i++)ind.push(0,i+1,i,l,l+i,l+i+1);
   const geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute(verts,3));geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2));geo.setIndex(ind);
   const flat=geo.toNonIndexed();flat.computeVertexNormals();return place(parent,flat,material);
 }
@@ -121,14 +157,34 @@ export const xWingPoints=[
 export function buildXWing(){
   const s=new T.Group();
   const m=painted({hull:[0xa8a195,.83,.15],panel:[0x807d74,.84,.18],edge:[0x505752,.79,.28],
-    red:[0x704642,.84,.14],dark:[0x20272c,.77,.29],glass:[0x142631,.38,.35],
+    red:[0x704642,.84,.14],dark:[0x20272c,.77,.29],glass:[0x101e29,.48,0],
     alloy:[0x909591,.64,.51],warm:[0x8a8071,.81,.24],pink:[0xcc747f,.54,.2,0x852934]});
   hull(s,m.hull,[[-2.65,.59,0,.32],[-1.94,.69,0,.41],[-.63,.66,0,.43],[.70,.54,.01,.35],[3.55,.25,0,.16],[4.38,.17,-.01,.12],[4.56,.075,-.01,.07]]);
   hull(s,m.panel,[[-2.55,.43,-.34,.11],[-1.6,.57,-.44,.11],[.6,.42,-.31,.08],[3.7,.165,-.12,.04]]);
-  hull(s,m.glass,[[-.16,.36,.59,.13],[.37,.39,.58,.15],[1.44,.29,.41,.09],[1.78,.24,.36,.045]]);
+  // Separate framed windshield, roof glass, and side glazing above the cockpit well.
+  const roofGlass=new T.MeshPhysicalMaterial({color:0x14242f,roughness:.40,metalness:0,emissive:0x101b24,emissiveIntensity:.66,specularIntensity:.18});
+  const sideGlass=roofGlass.clone();sideGlass.color.setHex(0x1a2b36);sideGlass.roughness=.46;
+  const frontGlass=roofGlass.clone();frontGlass.color.setHex(0x142128);frontGlass.roughness=.36;
+  const frame=m.edge;
+  const shell=[[-.15,.27,.727,.40,.466],[.36,.292,.742,.411,.464],[1.05,.232,.668,.358,.420],[1.57,.156,.514,.307,.356],[1.84,.118,.402,.255,.329]];
+  hull(s,m.dark,[[-.20,.40,.465,.14],[1.12,.348,.428,.123],[1.86,.252,.336,.063]]);
+  for(let i=0;i<shell.length-1;i++){
+    const [z0,w0,y0,side0,bot0]=shell[i];
+    const [z1,w1,y1,side1,bot1]=shell[i+1];
+    const topMat=i===3?frontGlass:roofGlass;
+    poly(s,topMat,[[-w0,y0,z0],[w0,y0,z0],[w1,y1,z1],[-w1,y1,z1]],[0,1,0]);
+    bar(s,frame,[-w0,y0+.006,z0],[w0,y0+.006,z0],i===1?.039:.027,6);
+    for(const k of [-1,1]){
+      const high0=[k*w0,y0,z0],high1=[k*w1,y1,z1],low0=[k*side0,bot0,z0],low1=[k*side1,bot1,z1];
+      poly(s,sideGlass,[high0,low0,low1,high1],[k,0,0]);
+      bar(s,frame,high0,high1,.028,6);
+      bar(s,m.panel,low0,low1,.031,6);
+      bar(s,frame,high0,low0,i===1?.036:.022,6);
+    }
+  }
+  bar(s,frame,[-.118,.402,1.84],[.118,.402,1.84],.023,6);
+  poly(s,m.panel,[[-.27,.727,-.15],[.27,.727,-.15],[.40,.466,-.15],[-.40,.466,-.15]],[0,0,-1]);
   for(const k of [-1,1]){
-    bar(s,m.alloy,[k*.36,.71,-.16],[k*.29,.52,1.45],.035);
-    bar(s,m.alloy,[k*.29,.52,1.45],[k*.24,.405,1.78],.025);
     const stripe=box(s,m.red,k*.41,.33,1.45,.082,.028,1.3);stripe.rotation.y=k*-.1;
     const stripe2=box(s,m.panel,k*.26,.24,2.60,.15,.025,.85);stripe2.rotation.y=k*-.1;
   }
@@ -148,7 +204,11 @@ export function buildXWing(){
     }
     bar(s,m.warm,[side*.65,.0,-2.24],[side*.69,.097,-1.32],.034);
   }
-  box(s,m.edge,0,.35,.67,.81,.10,.10);box(s,m.edge,0,.58,.38,.80,.045,.066);
+  box(s,m.edge,0,.35,.67,.81,.10,.10);
+  for(const k of [-1,1]){
+    box(s,m.alloy,k*.398,.479,.25,.046,.035,.11);
+    box(s,m.panel,k*.391,.455,-.03,.047,.029,.096);
+  }
   disc(s,m.edge,0,.49,-.42,.31,.13);
   place(s,new T.SphereGeometry(.24,20,12,0,Math.PI*2,0,Math.PI/2),m.alloy,0,.55,-.42);
   box(s,m.glass,0,.73,-.21,.13,.10,.061);
@@ -173,6 +233,25 @@ export function buildXWing(){
       box(g,j%3===0?m.warm:m.edge,at,outer,-2.17+j*.043,.072,.061,.13);
     }
     bar(g,m.warm,[.92,outer,-1.88],[3.4,outer,-1.69],.019);
+    // Both sides have different service bays; underside exposed lines are not copied decals.
+    const inner=-outer;
+    const belly=[[.64,inner,-.64],[2.73,inner,-1.04],[2.67,inner,-1.59],[.71,inner,-1.88]];
+    poly(g,m.panel,belly,[0,-vertical,0]);
+    for(let j=0;j<8;j++){
+      const x=.85+j*.27,z=-1.05-j*.047;
+      bar(g,m.dark,[x,inner*1.04,z+.21],[x+.08,inner*1.04,z-.42],.014,5);
+      if(j%2===0){
+        box(g,m.edge,x,inner*1.05,z-.16,.14,.032,.216);
+        for(let k=0;k<3;k++)box(g,m.alloy,x-.045+k*.046,inner*1.22,z-.17,.018,.017,.16);
+      }else box(g,m.warm,x,inner*1.06,z+.05,.085,.045,.12);
+    }
+    bar(g,m.edge,[.57,inner*1.30,-1.68],[1.67,inner*1.30,-1.52],.026);
+    bar(g,m.warm,[1.67,inner*1.30,-1.52],[2.47,inner*1.23,-1.50],.018);
+    for(let j=0;j<5;j++){
+      const x=1.23+j*.43,z=-1.98+j*.056;
+      box(g,m.edge,x,inner*1.09,z,.125,.035,.064);
+      box(g,m.alloy,x+.064,inner*1.18,z,.024,.020,.055);
+    }
     box(g,m.red,3.35,outer,-1.37,.34,.028,.66);
     box(g,m.edge,3.70,0,-1.19,.20,.22,.64);
     for(let j=0;j<4;j++)box(g,m.alloy,3.58,0,-1.49+j*.13,.12,.24,.031);
@@ -219,8 +298,15 @@ export const tiePoints=[
 export function buildTIE(){
   const s=new T.Group();
   const m=painted({body:[0x7d8991,.78,.19],pale:[0x929ca1,.82,.23],panel:[0x56626d,.86,.20],
-    recess:[0x242f37,.83,.24],cell:[0x15242d,.64,.31],cell2:[0x1e303d,.7,.31],
+    recess:[0x242f37,.83,.24],cell:[0x566c7d,.79,.06],cell2:[0x50667a,.79,.07],
     rib:[0x697b86,.73,.36],glass:[0x101c24,.33,.32],redLight:[0xc16b63,.54,.24,0x7c2a23]});
+  const pv=panelMaps().tex;
+  for(const mat of [m.cell,m.cell2]){
+    if(pv)mat.map=pv;
+    // Very low neutral fill keeps the blue-gray cells readable from the unlit side.
+    mat.emissive.setHex(0x233c4a);mat.emissiveIntensity=.28;
+    if(pv)mat.emissiveMap=pv;
+  }
   place(s,new T.SphereGeometry(1.18,36,24),m.body);
   place(s,new T.SphereGeometry(1.19,32,12,0,Math.PI*2,0,.59),m.pale);
   zcyl(s,m.panel,0,0,1.00,.88,.99,.23,24);
@@ -272,21 +358,26 @@ export function buildTIE(){
     const hex=[[-.95,-3.80],[.95,-3.80],[2.32,0],[.95,3.80],[-.95,3.80],[-2.32,0]];
     slab(panel,m.recess,hex,.14,0,0,-.07,0);
     for(const face of [-1,1]){
-      const plateZ=face*.085,trimZ=face*.125;
+      const plateZ=face*.106,trimZ=face*.143;
       for(let j=0;j<hex.length;j++){
         const A=hex[j],B=hex[(j+1)%hex.length];
         const tile=[[A[0]*.09,A[1]*.09],[A[0]*.918,A[1]*.918],[B[0]*.918,B[1]*.918],[B[0]*.09,B[1]*.09]];
-        slab(panel,j%2?m.cell2:m.cell,tile,.014,0,0,plateZ,0);
+        poly(panel,j%2?m.cell2:m.cell,tile.map(([x,y])=>[x,y,plateZ]),[0,0,face],tile.flatMap(([x,y])=>[.5+x/4.64,.5+y/7.60]));
         bar(panel,m.rib,[A[0],A[1],trimZ],[B[0],B[1],trimZ],.064);
-        bar(panel,m.panel,[A[0]*.105,A[1]*.105,trimZ],[A[0]*.96,A[1]*.96,trimZ],.055);
+        bar(panel,m.panel,[A[0]*.105,A[1]*.105,trimZ],[A[0]*.96,A[1]*.96,trimZ],.046);
+        bar(panel,m.recess,[A[0]*.955,A[1]*.955,face*.118],[B[0]*.955,B[1]*.955,face*.118],.022,6);
+        for(let k=1;k<=6;k++){
+          const f=k/7, x=A[0]*(1-f)+B[0]*f, y=A[1]*(1-f)+B[1]*f;
+          zcyl(panel,m.pale,x*.987,y*.987,face*.196,.012,.012,.018,6);
+        }
         for(let j2=1;j2<=3;j2++){
           const f=j2/4,c=[A[0]*(1-f)+B[0]*f,A[1]*(1-f)+B[1]*f];
           bar(panel,m.recess,[c[0]*.21,c[1]*.21,face*.111],[c[0]*.886,c[1]*.886,face*.111],.012,5);
         }
-        for(let i=1;i<=8;i++){
-          const t=i/9,a=[A[0]*t,A[1]*t],b=[B[0]*t,B[1]*t];
+        for(let i=1;i<=3;i++){
+          const t=i/4,a=[A[0]*t,A[1]*t],b=[B[0]*t,B[1]*t];
           const aa=a.map((c,k)=>c*.96+b[k]*.04),bb=b.map((c,k)=>c*.96+a[k]*.04);
-          bar(panel,m.panel,[aa[0],aa[1],face*.105],[bb[0],bb[1],face*.105],.015);
+          bar(panel,m.panel,[aa[0],aa[1],face*.121],[bb[0],bb[1],face*.121],.011);
         }
       }
       for(let j=0;j<12;j++){

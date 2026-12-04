@@ -43,7 +43,9 @@ export function buildFalcon() {
   const steel=(c,r=.79,m=.33)=>new T.MeshStandardMaterial({color:c,roughness:r,metalness:m,map:wear,bumpMap:wear,bumpScale:.010});
   const base=steel(0x807d73), dark=steel(0x292e32,.82), rib=steel(0x60635b), trim=steel(0xada695);
   const panels=[0xa9a698,0x86867c,0xb0aa96,0x969184,0xa29a89,0x797c74].map(x=>steel(x));
-  const red=steel(0x6e4137), glass=steel(0x172229,.45,.42), oxidation=steel(0x524839,.89,.24);
+  const red=steel(0x6e4137), glass=new T.MeshStandardMaterial({color:0x1b2830,roughness:.24,metalness:.10});
+  const oxidation=steel(0x524839,.89,.24), insetMetal=steel(0x21282c,.85,.20);
+  const rawAlloy=steel(0x767771,.62,.52);
   const glow=new T.MeshStandardMaterial({color:0x85b2d0,emissive:0x2877ac,emissiveIntensity:1.25,roughness:.53});
   let seed=63;
   const rand=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};
@@ -101,16 +103,20 @@ export function buildFalcon() {
       }
       if(i%5===0)cyl(x,y+side*.065,z,.055,.033,trim,12);
     }
-    cyl(0,side*.73,0,1.26,.16,dark,40);
-    cyl(0,side*.84,0,1.06,.14,base,40);
-    ring(0,side*.92,0,.76,.030,dark);
-    ring(0,side*.908,0,.98,.019,trim);
+    cyl(0,side*.71,0,1.24,.11,dark,40);
+    cyl(0,side*.78,0,1.06,.10,base,40);
+    ring(0,side*.84,0,.76,.027,dark);
+    ring(0,side*.83,0,.98,.018,trim);
     for(let i=0;i<16;i++){
       const a=i/16*Math.PI*2;
-      cyl(Math.sin(a)*.91,side*.921,Math.cos(a)*.91,.033,.028,rib,8);
+      cyl(Math.sin(a)*.91,side*.844,Math.cos(a)*.91,.033,.028,rib,8);
     }
-    cyl(0,side*.92,0,.40,.14,dark);
-    cyl(0,side*1.00,0,.27,.10,trim);
+    cyl(0,side*.84,0,.40,.10,insetMetal);
+    cyl(0,side*.893,0,.26,.055,rawAlloy);
+    for(let i=0;i<8;i++){
+      const a=i*Math.PI/4;
+      box(Math.sin(a)*.55,side*.837,Math.cos(a)*.55,.06,.033,.21,i%2?trim:rib,a);
+    }
   }
   // Exposed sidewall recesses and pipes around the midline.
   const tube=(from,to,r,mat)=>{
@@ -155,27 +161,57 @@ export function buildFalcon() {
     }
     tube([s*.77,.06,3.15],[s*.77,.06,4.88],.028,rib);
   }
-  // Off-center connection tunnel and cockpit canopy.
-  box(3.03,.04,.59,2.0,.63,.85,rib,-.2);
-  box(3.24,.40,.67,1.54,.11,.52,trim,-.2);
-  const pod=mesh(new T.CylinderGeometry(.43,.54,1.42,12),base,4.04,.14,1.33);
-  pod.rotation.x=Math.PI/2;
-  const front=mesh(new T.CylinderGeometry(.29,.43,.53,10),glass,4.04,.14,2.28);
-  front.rotation.x=Math.PI/2;
-  for(let i=0;i<10;i++){
-    const t=i/10*Math.PI*2;box(4.04+Math.cos(t)*.355,.14+Math.sin(t)*.355,2.29,.046,.043,.51,trim);
+  // Off-center passage with paneled shoulders and a framed, filled cockpit.
+  box(2.99,.025,.61,1.94,.61,.78,rib,-.2);
+  box(3.18,.36,.68,1.35,.12,.58,base,-.2);
+  for(let i=0;i<6;i++){
+    box(2.53+i*.21,.44,.62+i*.036,.064,.046,.57,i%2?rib:rawAlloy,-.2);
+    box(2.58+i*.21,.09,.27+i*.036,.10,.12,.045,dark,-.2);
   }
-  mesh(new T.TorusGeometry(.287,.037,7,20),trim,4.04,.14,2.55);
+  const cockpitCenter=new T.Vector3(4.02,.12,0);
+  const cabin=mesh(new T.CylinderGeometry(.43,.46,1.19,12),base,4.02,.12,1.30);cabin.rotation.x=Math.PI/2;
+  for(const z of [.80,1.03,1.81]){
+    mesh(new T.TorusGeometry(z===.80?.465:.441,.020,6,32),z===1.03?dark:rawAlloy,4.02,.12,z);
+  }
+  // The tapered glazing is built pane-by-pane, not as an open tube.
+  const radial=(r,a,z)=>[cockpitCenter.x+Math.cos(a)*r,cockpitCenter.y+Math.sin(a)*r,z];
+  const panes=(entries,mat)=>{
+    const geo=new T.BufferGeometry(),vertices=[],uvs=[];
+    entries.forEach(c=>{for(const k of [0,1,2,0,2,3]){
+      vertices.push(...c[k]);uvs.push(k===1||k===2?1:0,k>=2?1:0);
+    }});
+    geo.setAttribute('position',new T.Float32BufferAttribute(vertices,3));geo.setAttribute('uv',new T.Float32BufferAttribute(uvs,2));geo.computeVertexNormals();
+    mesh(geo,mat);
+  };
+  const clearGlass=glass.clone();clearGlass.side=T.DoubleSide;
+  const frames=rawAlloy.clone();frames.side=T.DoubleSide;
+  const n=8;
+  for(let i=0;i<n;i++){
+    const a=2*Math.PI*i/n,b=2*Math.PI*(i+1)/n,u=.055;
+    const topHalf=i<4;
+    panes([[radial(.425,a+u,1.85),radial(.425,b-u,1.85),radial(.286,b-u,2.47),radial(.286,a+u,2.47)]],topHalf?clearGlass:frames);
+    tube(radial(.432,a,1.83),radial(.294,a,2.49),.023,rawAlloy);
+    tube(radial(.360,a,2.13),radial(.360,b,2.13),.014,dark);
+  }
+  mesh(new T.CircleGeometry(.281,n),glass,4.02,.12,2.487);
+  mesh(new T.TorusGeometry(.283,.029,7,n),trim,4.02,.12,2.49);
+  tube([3.79,.12,2.51],[4.25,.12,2.51],.019,rawAlloy);
+  tube([4.02,-.11,2.51],[4.02,.35,2.51],.017,rawAlloy);
   for(const side of [-1,1]){
-    const k=4.04+side*.379;
-    for(let j=0;j<3;j++)box(k,.20,1.71+j*.145,.046,.086,.11,glass);
-    tube([k,.29,1.63],[k,.29,2.14],.019,rib);
+    for(let j=0;j<4;j++)box(4.02+side*.408,.13,1.08+j*.14,.046,.063,.083,j===2?insetMetal:rawAlloy);
+    tube([4.02+side*.418,.25,.90],[4.02+side*.387,.23,1.82],.019,rib);
   }
-  const dish=mesh(new T.SphereGeometry(.54,24,12,0,Math.PI*2,0,Math.PI/2),trim,-1.7,1.29,.30);
-  dish.scale.y=.34;dish.rotation.z=-.42;
-  cyl(-1.7,.96,.30,.17,.49,dark);
-  const lip=ring(-1.7,1.30,.30,.54,.036,rib);lip.rotation.z=-.42;
-  box(-1.7,1.58,.30,.075,.24,.075,dark);
+  // A shallower concave reflector and its compact truss mount.
+  cyl(-1.7,.81,.30,.17,.23,dark);
+  tube([-1.87,.83,.21],[-1.79,1.11,.39],.043,rawAlloy);
+  tube([-1.52,.83,.37],[-1.72,1.11,.39],.043,rawAlloy);
+  const dish=new T.Group();
+  dish.position.set(-1.7,1.18,.30);dish.rotation.z=-.49;dish.rotation.x=.28;ship.add(dish);
+  const dishProfile=[[0,0],[.12,.005],[.31,.048],[.50,.151],[.54,.186],[.54,.232],[.50,.213],[.30,.109],[.12,.062],[0,.055]];
+  const dishMesh=new T.Mesh(new T.LatheGeometry(dishProfile.map(([r,y])=>new T.Vector2(r,y)),42),trim);dish.add(dishMesh);
+  const rimRing=new T.Mesh(new T.TorusGeometry(.536,.023,7,44),rib);rimRing.rotation.x=Math.PI/2;rimRing.position.y=.216;dish.add(rimRing);
+  const receiver=new T.Mesh(new T.CylinderGeometry(.027,.049,.30,12),rawAlloy);receiver.position.y=.201;dish.add(receiver);
+  const tip=new T.Mesh(new T.SphereGeometry(.039,12,8),dark);tip.position.y=.358;dish.add(tip);
   // Ramp, belly plates and rear engine strip.
   const ramp=box(2.78,-.71,.92,.62,.13,1.29,trim,-.21);ramp.rotation.x=-.24;
   for(let i=0;i<5;i++)box(2.78,-.65,.48+i*.19,.5,.02,.027,dark,-.21);
@@ -189,6 +225,19 @@ export function buildFalcon() {
   for(const [x,z] of [[-1.12,-2.05],[1.05,-2.03],[-.53,-2.3],[.48,-2.37],[-.94,-2.76],[.82,-2.78]]){
     cyl(x,.53,z,.24,.10,dark,18);ring(x,.59,z,.18,.022);
     for(let i=-2;i<=2;i++)box(x+i*.049,.59,z,.019,.035,.27,rib);
+  }
+  for(const s of [-1,1]){
+    for(const [x,z,l,w] of [[1.86,2.28,.55,.32],[2.52,1.39,.46,.27],[2.40,-1.54,.39,.25]]){
+      const y=.395+(3.72-Math.hypot(x,z))*.12,rot=s*.33;
+      box(s*x,y,z,w,.045,l,insetMetal,rot);
+      for(let b=0;b<5;b++){
+        const zz=z-l*.37+b*l*.165;
+        box(s*x+s*.028,y+.030,zz,w*.8,.018,.031,b%2===0?rawAlloy:dark,rot);
+      }
+      for(const k of [-1,1])box(s*x+k*.15,y+.025,z,.031,.031,l*.96,k===s?trim:rib,rot);
+    }
+    tube([s*2.49,.442,1.14],[s*2.27,.494,.87],.027,oxidation);
+    tube([s*2.27,.494,.87],[s*1.97,.530,.95],.027,oxidation);
   }
   // Batch fixed small pieces by material; keep the main hull geometry for hotspot occlusion.
   const buckets=new Map();

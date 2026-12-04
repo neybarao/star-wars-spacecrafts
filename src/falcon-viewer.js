@@ -1,5 +1,6 @@
 import * as T from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { buildFalcon, points as falconPoints } from './falcon-model.js';
 
 export async function mountFalcon(meta=null) {
@@ -64,11 +65,16 @@ export async function mountFalcon(meta=null) {
   stage.prepend(renderer.domElement);
   const camera=new T.PerspectiveCamera(34,1,.1,100);
   const scene=new T.Scene();
+  // Pre-filtered studio reflection for glass/metal, without a visible HDRI background.
+  const room=new RoomEnvironment(), pmrem=new T.PMREMGenerator(renderer);
+  const studio=pmrem.fromScene(room,.045);
+  scene.environment=studio.texture;scene.environmentIntensity=.33;
+  room.dispose();pmrem.dispose();
   const ship=buildModel();scene.add(ship);
-  scene.add(new T.HemisphereLight(0xbfd6f2,0x59463b,1.53));
-  const key=new T.DirectionalLight(0xe7efff,2.65);key.position.set(3,8,5);scene.add(key);
-  const rim=new T.DirectionalLight(0xffbd79,2.1);rim.position.set(-5,3,-5);scene.add(rim);
-  const fill=new T.DirectionalLight(0x8dbaff,.86);fill.position.set(2,-5,-3);scene.add(fill);
+  scene.add(new T.HemisphereLight(0xbfd6f2,0x4e4844,1.28));
+  const key=new T.DirectionalLight(0xeaf3ff,2.50);key.position.set(3,8,5);scene.add(key);
+  const rim=new T.DirectionalLight(0xffe5cb,1.55);rim.position.set(-5,3,-5);scene.add(rim);
+  const fill=new T.DirectionalLight(0x8dbaff,.80);fill.position.set(2,-5,-3);scene.add(fill);
   const engineLight=new T.PointLight(0x50aaff,13,4.2,2);engineLight.position.set(0,-.13,-3.81);scene.add(engineLight);
   const orbit=new OrbitControls(camera,renderer.domElement);
   orbit.enablePan=false;orbit.minDistance=4;orbit.maxDistance=34;
@@ -78,9 +84,10 @@ export async function mountFalcon(meta=null) {
   const fullButton=controlsBar.querySelector('[data-view="fullscreen"]');
   const home=()=>homeView.clone().sub(homeTarget).multiplyScalar(mobile.matches?Math.max(1.16,Math.min(1.55,.84/Math.max(.5,stage.clientWidth/stage.clientHeight))):.77).add(homeTarget);
   camera.position.copy(home());orbit.target.copy(homeTarget);orbit.update();
-  renderer.domElement.addEventListener('wheel',e=>{
-    if(document.activeElement!==renderer.domElement)e.stopImmediatePropagation();
-  },{capture:true,passive:true});
+  // Intercept before OrbitControls sees any wheel event without cancelling
+  // the browser default: wheel and trackpad scroll must move the page.
+  stage.addEventListener('wheel',e=>e.stopPropagation(),{capture:true,passive:true});
+  renderer.domElement.style.touchAction='pan-y';
   orbit.addEventListener('start',()=>{go=null;});
   const anchorVectors=points.map(p=>new T.Vector3(...p.anchor));
   points.forEach((p,i)=>{
@@ -186,12 +193,13 @@ export async function mountFalcon(meta=null) {
   renderer.domElement.addEventListener('webglcontextrestored',()=>{
     lost=false;stage.classList.add('has-3d');controlsBar.hidden=false;setInstructions();resize();schedule();
   });
-  function setInstructions(){status.textContent='Modelo de estudo · Arraste para girar · Selecione um ponto para inspecionar';}
+  function setInstructions(){status.textContent='Arraste para girar · Use + e − para zoom · Selecione um ponto para inspecionar';}
   fullButton.hidden=!document.fullscreenEnabled||typeof hero.requestFullscreen!=='function';
   document.addEventListener('fullscreenchange',()=>{
     const isFull=document.fullscreenElement===hero;
     fullButton.textContent=isFull?'Sair da tela cheia':'Tela cheia';
-    fullButton.setAttribute('aria-pressed',String(isFull));resize();
+    fullButton.setAttribute('aria-pressed',String(isFull));
+    renderer.domElement.style.touchAction=isFull?'none':'pan-y';resize();
   });
   stage.classList.add('has-3d');controlsBar.hidden=false;setInstructions();resize();schedule();
 }
