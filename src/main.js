@@ -1,16 +1,23 @@
 import './style.css';
 import { applyShip, loadShip, shipLink } from './ship-archive.js';
+import { english, localizeGroups, localizeShell, localizeShip, text } from './localization.js';
 import { archiveGroups, selectShipFrom } from './ship-registry.js';
 
 const selectedId=selectShipFrom(location.search);
+localizeShell(selectedId);
+const groups=localizeGroups(archiveGroups);
 const catalog=document.querySelector('#catalog-groups');
 const picker=document.querySelector('.ship-picker');
 const select=picker.querySelector('select');
 select.replaceChildren();
-picker.action=shipLink('');
-const sequence=archiveGroups.flatMap(([,ships])=>ships);
+picker.action=import.meta.env.BASE_URL;
+if(english){
+  const input=document.createElement('input');
+  input.type='hidden';input.name='lang';input.value='en';picker.append(input);
+}
+const sequence=groups.flatMap(([,ships])=>ships);
 const selectedIndex=sequence.findIndex(([id])=>id===selectedId);
-for(const [name,ships] of archiveGroups){
+for(const [name,ships] of groups){
   const options=document.createElement('optgroup');options.label=name;
   const group=document.createElement('section');
   const heading=document.createElement('h3');heading.textContent=name;
@@ -23,7 +30,7 @@ for(const [name,ships] of archiveGroups){
     const serial=document.createElement('span');serial.className='catalog-id';serial.textContent=String(sequence.findIndex(([key])=>key===id)+1).padStart(3,'0');serial.setAttribute('aria-hidden','true');
     link.append(serial,document.createTextNode(label));
     if(id===selectedId)link.setAttribute('aria-current','page');
-    const flag=document.createElement('span');flag.className='catalog-action';flag.textContent='Explorar 3D ↗';flag.setAttribute('aria-hidden','true');
+    const flag=document.createElement('span');flag.className='catalog-action';flag.textContent=text('Explorar 3D ↗','Explore 3D ↗');flag.setAttribute('aria-hidden','true');
     link.append(flag);item.append(link);list.append(item);
   }
   select.append(options);
@@ -33,7 +40,7 @@ for(const [direction,inc] of [['previous',-1],['next',1]]){
   const [id,label]=sequence[(selectedIndex+inc+sequence.length)%sequence.length];
   const link=document.querySelector('[data-ship-step="'+direction+'"]');
   link.href=shipLink(id);
-  link.setAttribute('aria-label',(inc<0?'Nave anterior: ':'Próxima nave: ')+label);
+  link.setAttribute('aria-label',(inc<0?text('Nave anterior: ','Previous ship: '):text('Próxima nave: ','Next ship: '))+label);
   link.title=label;
 }
 const status=document.querySelector('#falcon-status');
@@ -43,10 +50,11 @@ if(selectedId){
 }
 Promise.all([loadShip(selectedId),import('./falcon-viewer.js')])
   .then(([meta,{mountFalcon}])=>{
-    applyShip(meta);
+    const localized=localizeShip(meta);
+    applyShip(localized);
     document.querySelector('.hero').classList.remove('ship-loading');
-    return mountFalcon(meta);
+    return mountFalcon(localized);
   })
   .catch(()=>{
-    status.textContent='Não foi possível carregar o 3D desta nave. Recarregue a página para tentar novamente.';
+    status.textContent=text('Não foi possível carregar o 3D desta nave. Recarregue a página para tentar novamente.','Could not load this ship’s 3D model. Reload the page to try again.');
   });

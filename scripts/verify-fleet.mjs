@@ -1,15 +1,25 @@
 import assert from 'node:assert/strict';
 import * as T from 'three';
+import { englishDossiers } from '../src/english-dossiers.js';
+import { archiveQuery } from '../src/localization.js';
 import { archiveGroups, fallbackPoster, loadFleetEntry, selectShipFrom } from '../src/ship-registry.js';
 import { buildFalcon, points as falconPoints } from '../src/falcon-model.js';
 import { buildXWing, buildTIE, xWingPoints, tiePoints } from '../src/fighter-models.js';
 const catalog=archiveGroups.flatMap(([,ships])=>ships);
 assert.equal(catalog.length,18);
+assert.deepEqual(Object.keys(englishDossiers).sort(),catalog.map(([id])=>id||'falcon').sort());
+assert.equal(archiveQuery('',true),'?lang=en');
+assert.equal(archiveQuery('razor-crest',true),'?nave=razor-crest&lang=en');
+assert.equal(archiveQuery('razor-crest',false),'?nave=razor-crest');
 assert.equal(new Set(catalog.map(([id])=>id)).size,18);
 assert.equal(selectShipFrom('?nave=constructor'),'');
 assert.equal(selectShipFrom('?nave=death-star'),'death-star');
 const finiteVector=arr=>Array.isArray(arr)&&arr.length===3&&arr.every(Number.isFinite);
 function verify(id,build,points){
+  const [summary,heading,story,translatedPoints]=englishDossiers[id==='millennium-falcon'?'falcon':id];
+  assert(summary&&heading&&story.length===3&&story.every(row=>row.length===3&&row.every(Boolean)),id+' incomplete English dossier');
+  assert.equal(translatedPoints.length,points.length,id+' English inspection count mismatch');
+  assert(translatedPoints.every(([title,copy])=>title&&copy),id+' missing English inspection text');
   const model=build();
   const size=new T.Box3().setFromObject(model).getSize(new T.Vector3());
   assert(model.isGroup, id+' group missing');
@@ -49,4 +59,4 @@ for(const [index,[id,rowLabel]] of catalog.entries()){
   assert(entry.poster||fallbackPoster(id),id+' fallback missing');
   verify(id,entry.build,entry.points);
 }
-console.log('18 catalog entries and 18 headless geometry checks.');
+console.log('18 catalog entries and 18 headless geometry and translation checks.');

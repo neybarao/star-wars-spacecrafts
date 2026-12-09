@@ -1,3 +1,4 @@
+import { archiveQuery, text, writeStory } from './localization.js';
 import { fallbackPoster, loadFleetEntry } from './ship-registry.js';
 
 const archive = {
@@ -34,7 +35,7 @@ export async function loadShip(id){
   if(Object.hasOwn(archive,id))return archive[id];
   return loadFleetEntry(id);
 }
-export function shipLink(id){return import.meta.env.BASE_URL+(id?'?nave='+encodeURIComponent(id):'');}
+export function shipLink(id){return import.meta.env.BASE_URL+archiveQuery(id);}
 
 export function applyShip(ship){
   if(!ship)return;
@@ -46,12 +47,12 @@ export function applyShip(ship){
   const dot=document.createElement('span');dot.textContent='.';head.append(dot);
   document.title=ship.name+' · Starship Archive';
   get('meta[name="description"]').content=ship.summary;
-  write('.system-rail span:first-child','Ficha '+ship.serial+' / 018');
-  write('.system-rail .record-note','Registro externo / '+ship.short);
+  write('.system-rail span:first-child',text('Ficha ','Record ')+ship.serial+' / 018');
+  write('.system-rail .record-note',text('Registro externo / ','External record / ')+ship.short);
   write('.dossier-serial',ship.serial);
   write('.lede',ship.summary);
   write('.stats div:nth-child(1) dd',ship.type);
-  write('.stats div:nth-child(2) dt',ship.sizeLabel??'Comprimento');
+  write('.stats div:nth-child(2) dt',ship.sizeLabel??text('Comprimento','Length'));
   write('.stats div:nth-child(2) dd',ship.length);
   write('.stats div:nth-child(3) dt',ship.context[0]);
   write('.stats div:nth-child(3) dd',ship.context[1]);
@@ -59,13 +60,8 @@ export function applyShip(ship){
   write('.plate-top span:last-child',ship.short+' / '+ship.serial);
   write('#inspection-title','Explore: '+ship.name);
   const poster=get('.falcon-poster');
-  poster.innerHTML='<title id="diagram-title">Silhueta esquemática: '+ship.name+'</title>'+(ship.poster||fallbackPoster(ship.id));
-  const [heading,rows]=ship.story;
-  write('#chronicle-title',heading);
-  document.querySelectorAll('.chronicle-grid article').forEach((item,i)=>{
-    const [tag,title,copy]=rows[i];
-    [item.querySelector('.eyebrow'),item.querySelector('h3'),item.querySelector('p:last-child')].forEach((el,j)=>{el.textContent=[tag,title,copy][j];});
-  });
-  const source=get('.chronicle-sources a:first-child');source.href=ship.official;source.textContent='Databank oficial ↗';
+  poster.innerHTML='<title id="diagram-title">'+text('Silhueta esquemática: ','Schematic silhouette: ')+ship.name+'</title>'+(ship.poster||fallbackPoster(ship.id));
+  writeStory(ship.story);
+  const source=get('.chronicle-sources a:first-child');source.href=ship.official;source.textContent=text('Databank oficial ↗','Official Databank ↗');
   get('.chronicle-sources a:last-child').remove();
 }

@@ -7,3 +7,4 @@ Experimento independente de fã: um atlas visual das naves de Star Wars. O catá
 - Validação do catálogo: node scripts/verify-fleet.mjs
 - Publicação: GitHub Actions em pushes para main; em Settings → Pages, selecione GitHub Actions como Source.
 - [Especificação inicial](docs/spec.md)
+- Idiomas: português por padrão; inglês com `?lang=en`. Para abrir uma ficha em inglês, combine `?nave=razor-crest&lang=en`.

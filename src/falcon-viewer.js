@@ -1,3 +1,4 @@
+import { localizePoints, text } from './localization.js';
 import * as T from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
@@ -11,6 +12,7 @@ export async function mountFalcon(meta=null) {
     const fighters=await import('./fighter-models.js');
     [buildModel,points]=meta.id==='x-wing'?[fighters.buildXWing,fighters.xWingPoints]:[fighters.buildTIE,fighters.tiePoints];
   }
+  points=localizePoints(meta?.id,points);
   const shipName=meta?.name??'Millennium Falcon';
   const stage=document.querySelector('[data-falcon-stage]'), overlay=stage.querySelector('.falcon-markers');
   const status=document.querySelector('#falcon-status'), controlsBar=document.querySelector('.falcon-controls');
@@ -18,16 +20,16 @@ export async function mountFalcon(meta=null) {
   const title=document.querySelector('#part-title'), copy=document.querySelector('#part-copy'), label=document.querySelector('#part-label');
   const closeDetail=partPanel.querySelector('.part-close');
   let lastTrigger=null;
-  list.setAttribute('aria-label','Partes: '+shipName);
+  list.setAttribute('aria-label',text('Partes: ','Parts: ')+shipName);
   const reduced=matchMedia('(prefers-reduced-motion: reduce)');
   const markers=[], buttons=[];
   let active=-1, focus=null, standby=null, stageVisible=true, go=null;
   const initial=()=>{
     partPanel.classList.remove('is-active');
     closeDetail.hidden=true;
-    label.textContent='Arquivo / '+(meta?.serial??'001');
-    title.textContent=points.length+' partes para inspecionar';
-    copy.textContent='Selecione um ponto no modelo ou escolha uma parte na lista.';
+    label.textContent=text('Arquivo / ','Record / ')+(meta?.serial??'001');
+    title.textContent=points.length+text(' partes para inspecionar',' parts to inspect');
+    copy.textContent=text('Selecione um ponto no modelo ou escolha uma parte na lista.','Select a marker on the model or choose a part from the list.');
     for(const el of [...buttons,...markers])el.setAttribute('aria-pressed','false');
   };
   const choose=(index,trigger)=>{
@@ -63,7 +65,7 @@ export async function mountFalcon(meta=null) {
   try {
     renderer=new T.WebGLRenderer({antialias:true,powerPreference:'high-performance',alpha:true,preserveDrawingBuffer:true});
   } catch {
-    status.textContent='WebGL 2 indisponível. Explore as partes na lista abaixo.';
+    status.textContent=text('WebGL 2 indisponível. Explore as partes na lista abaixo.','WebGL 2 is unavailable. Explore the parts in the list below.');
     return;
   }
   renderer.setPixelRatio(Math.min(devicePixelRatio,1.65));
@@ -71,7 +73,7 @@ export async function mountFalcon(meta=null) {
   renderer.toneMapping=T.ACESFilmicToneMapping;
   renderer.toneMappingExposure=1.07;
   renderer.domElement.tabIndex=0;
-  renderer.domElement.setAttribute('aria-label','Visor 3D: '+shipName+'. Use as setas para girar.');
+  renderer.domElement.setAttribute('aria-label',text('Visor 3D: ','3D viewer: ')+shipName+text('. Use as setas para girar.','. Use the arrow keys to rotate.'));
   stage.prepend(renderer.domElement);
   const camera=new T.PerspectiveCamera(34,1,.1,100);
   const scene=new T.Scene();
@@ -162,7 +164,7 @@ export async function mountFalcon(meta=null) {
     const action=e.target.closest('[data-view]')?.dataset.view;
     if(action==='fullscreen'){
       const op=document.fullscreenElement?document.exitFullscreen?.():hero.requestFullscreen?.();
-      op?.catch(()=>{status.textContent='O navegador não abriu a tela cheia. O visor continua disponível nesta página.';});
+      op?.catch(()=>{status.textContent=text('O navegador não abriu a tela cheia. O visor continua disponível nesta página.','Full screen did not open. The 3D viewer is still available on this page.');});
     }
     if(action==='in')zoom(.83);
     if(action==='out')zoom(1.2);
@@ -231,16 +233,16 @@ export async function mountFalcon(meta=null) {
   new IntersectionObserver(([entry])=>{stageVisible=entry.isIntersecting;if(stageVisible)schedule();}).observe(stage);
   renderer.domElement.addEventListener('webglcontextlost',e=>{
     e.preventDefault();lost=true;stage.classList.remove('has-3d');controlsBar.hidden=true;
-    status.textContent='O visor perdeu a conexão gráfica. Você ainda pode explorar as partes pela lista.';
+    status.textContent=text('O visor perdeu a conexão gráfica. Você ainda pode explorar as partes pela lista.','The viewer lost its graphics connection. You can still explore the parts in the list.');
   });
   renderer.domElement.addEventListener('webglcontextrestored',()=>{
     lost=false;stage.classList.add('has-3d');controlsBar.hidden=false;setInstructions();resize();schedule();
   });
-  function setInstructions(){status.textContent='Arraste para girar · Use + e − para zoom · Selecione um ponto para inspecionar';}
+  function setInstructions(){status.textContent=text('Arraste para girar · Use + e − para zoom · Selecione um ponto para inspecionar','Drag to rotate · Use + or − to zoom · Select a marker to inspect');}
   fullButton.hidden=!document.fullscreenEnabled||typeof hero.requestFullscreen!=='function';
   document.addEventListener('fullscreenchange',()=>{
     const isFull=document.fullscreenElement===hero;
-    fullButton.textContent=isFull?'Sair da tela cheia':'Tela cheia';
+    fullButton.textContent=isFull?text('Sair da tela cheia','Exit full screen'):text('Tela cheia','Full screen');
     fullButton.setAttribute('aria-pressed',String(isFull));
     renderer.domElement.style.touchAction=isFull?'none':'pan-y';resize();
   });
