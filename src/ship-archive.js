@@ -48,7 +48,7 @@ export function applyShip(ship){
   get('meta[name="description"]').content=ship.summary;
   write('.system-rail span:first-child','Ficha '+ship.serial+' / 018');
   write('.system-rail .record-note','Registro externo / '+ship.short);
-  write('.dossier-label','Arquivo de bordo / '+ship.serial);
+  write('.dossier-serial',ship.serial);
   write('.lede',ship.summary);
   write('.stats div:nth-child(1) dd',ship.type);
   write('.stats div:nth-child(2) dt',ship.sizeLabel??'Comprimento');

@@ -19,9 +19,11 @@ for(const [name,ships] of archiveGroups){
     const option=new Option(short??label,id,false,id===selectedId);
     options.append(option);
     const item=document.createElement('li');item.className='available-ship';
-    const link=document.createElement('a');link.href=shipLink(id);link.textContent=label;
+    const link=document.createElement('a');link.href=shipLink(id);
+    const serial=document.createElement('span');serial.className='catalog-id';serial.textContent=String(sequence.findIndex(([key])=>key===id)+1).padStart(3,'0');serial.setAttribute('aria-hidden','true');
+    link.append(serial,document.createTextNode(label));
     if(id===selectedId)link.setAttribute('aria-current','page');
-    const flag=document.createElement('span');flag.textContent='Explorar 3D ↗';flag.setAttribute('aria-hidden','true');
+    const flag=document.createElement('span');flag.className='catalog-action';flag.textContent='Explorar 3D ↗';flag.setAttribute('aria-hidden','true');
     link.append(flag);item.append(link);list.append(item);
   }
   select.append(options);
