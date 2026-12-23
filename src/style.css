@@ -140,6 +140,9 @@ footer { padding-block: 1.2rem 2.1rem; gap: 1rem; color: var(--muted); font-size
 @media (min-width: 721px) and (max-width: 930px) {
   .controls-label { display: none; }
   .falcon-controls button { padding-inline: .4rem; font-size: .6rem; }
+  .stats { grid-template-columns: 1.3fr 1fr 1fr; }
+  .stats div { padding-inline: .36rem; }
+  .stats dd { font-size: .66rem; letter-spacing: -.035em; }
 }
 @media (max-width: 720px) {
   .masthead { min-height: 3.65rem; }
@@ -161,7 +164,8 @@ footer { padding-block: 1.2rem 2.1rem; gap: 1rem; color: var(--muted); font-size
   .dossier-label .dossier-serial { font-size: .68rem; min-width: 2.13rem; }
   .lede { display: none; }
   .stats div { padding: .28rem .48rem; }
-  .stats dd { font-size: .7rem; }
+  .stats dd { font-size: .68rem; letter-spacing: -.035em; }
+  .stats { grid-template-columns: 1.12fr 1fr 1fr; }
   .reference { min-height: 33px; margin-inline: .52rem; font-size: .59rem; }
   .plate .part-panel.is-active { padding: .6rem 3rem .65rem .65rem; }
   .plate-top { top: .64rem; left: var(--gutter); right: var(--gutter); justify-content: space-between; font-size: .58rem; }

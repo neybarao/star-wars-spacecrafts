@@ -6,7 +6,7 @@ Experimento independente de fã para o portfólio, na categoria **Experimentos**
 
 - [Site publicado](https://www.neybarao.com/star-wars-spacecrafts/)
 - [Especificação inicial](spec.md) · [README](../README.md)
-- Registro técnico de 4 de dezembro de 2026. A entrega de referência é o commit [`beb8de5`](https://github.com/neybarao/star-wars-spacecrafts/commit/beb8de5420208ef7a41a8b95d4cb783848a0aaea).
+- Última atualização: 23 de dezembro de 2026. A entrega de referência anterior, de 4 de dezembro, é o commit [`beb8de5`](https://github.com/neybarao/star-wars-spacecrafts/commit/beb8de5420208ef7a41a8b95d4cb783848a0aaea).
 
 ## Decisões a preservar
 
@@ -22,9 +22,50 @@ O catálogo reúne 18 modelos 3D procedurais, com enquadramento próprio, ficha 
 
 A rodada de acabamento refinou a geometria dos 18 modelos: placas chanfradas, fendas, aletas e peças mecânicas em relevo. A Death Star ganhou uma trincheira modelada e encaixe da antena; a Razor Crest recebeu motores e casco com mais profundidade. Os 18 modelos foram validados e conferidos no navegador desktop. Não há benchmark de desempenho em aparelhos móveis registrado nessa entrega.
 
+## Rodada de realismo · 23 de dezembro de 2026
+
+Os 18 modelos foram reconstruídos. Fichas, textos e fluxo da página foram mantidos. A rodada está em branch e pull request; só vai para `main` quando o Ney pedir publicação.
+
+**Como o código se divide**
+
+- `src/hull-finish.js`: gera cor, relevo e rugosidade do casco a partir do mesmo desenho de painéis (`worn`, `painted`, `capital`, `metal`).
+- `src/hull-kit.js`: peças de construção (`Kit`), como cascos, placas, tubos, bocais e maquinário. `finish()` junta a geometria por material para reduzir chamadas de desenho.
+- `src/studio.js`: luz, reflexos e sombras. Nave e luzes não se movem, então a sombra é desenhada uma vez. Há uma versão mais leve para celular e toque.
+- `src/*-model(s).js`: uma função por nave, com seus pontos de inspeção.
+- `src/falcon-viewer.js`: enquadra cada nave pela silhueta real, em qualquer proporção de tela.
+
+**Convenções**
+
+- +Z é a proa e +Y é cima; portanto **estibordo é −X**. A Falcon anterior estava espelhada. Agora a cabine fica a estibordo e a antena a bombordo.
+- `userData.occluder` marca o casco que pode esconder um ponto de inspeção. A âncora deve ficar na face externa da peça.
+- `userData.engines` define a luz de cada motor; não há mais uma luz azul única para todas as naves.
+
+**Dimensões conferidas em 23 de dezembro de 2026**
+
+- As medidas exibidas batem com o Databank de StarWars.com, em parte lido de cópias armazenadas da página.
+- Os 160 km da Estrela da Morte não estão na página do Databank ligada na ficha. A fonte é [Inside Intel: The Death Star](https://www.starwars.com/news/star-wars-inside-intel-the-death-star), também de StarWars.com.
+- Razor Crest, Slave I, Ghost e Invisible Hand seguem como "Não informado", porque a fonte da ficha não traz medida.
+
+**O que foi verificado**
+
+- `verify-fleet`, build e 72 combinações no Chromium: 18 naves × PT/EN × 1440×900 e celular emulado em 390×844. Todos os pontos abrem e ficam visíveis; zoom, restaurar e Esc funcionam; não há erro nem rolagem horizontal. No desktop, arrastar e setas giram a nave, e a roda rola a página sem dar zoom.
+- Ilustração alternativa sem WebGL 2, perda e recuperação do contexto gráfico, e animação da câmera em quatro naves.
+
+**Desempenho medido, sem GPU (renderização por software)**
+
+| Nave | Triângulos | Chamadas de desenho | Até o 3D aparecer |
+| --- | --- | --- | --- |
+| Falcon | 46.448 → 71.628 | 27 → 15 | 2,3 → 2,5 s |
+| X-wing | 38.394 → 61.876 | 23 → 14 | 1,9 → 2,2 s |
+| Executor | 40.786 → 152.270 | 17 → 11 | 1,5 → 2,2 s |
+
+Os tempos são de uma única medição em servidor local. Ao arrastar em tela de 390 px, os quadros por segundo caíram de 10,5 para 7,8 na Falcon e de 30 para 8,8 no Executor. Sem GPU, esses números indicam apenas que cada quadro custa mais; não preveem o resultado em um celular.
+
+**Ainda não testado:** celular real, Safari, Firefox e tela cheia. O primeiro passo é abrir Falcon e Executor em um celular. Se houver lentidão, reduzir em `studio.js` as luzes com sombra do modo `compact` e, no visor, o limite de `setPixelRatio`.
+
 ## Como retomar
 
 1. Instalar e rodar: `npm ci && npm run dev` (Vite + Three.js).
 2. Antes de publicar: `node scripts/verify-fleet.mjs` e `npm run build`. Conferir o visor em desktop e celular, incluindo scroll sobre o canvas, zoom pelos botões, inspeção e navegação.
 3. Publicar por GitHub Actions com push em `main`. Em **Settings → Pages**, a fonte é **GitHub Actions**. Após o deploy, conferir o site publicado.
-4. Se houver nova rodada visual, começar pela Falcon e pelo X-wing como referência de acabamento: comparar silhueta e closes sob a mesma luz antes de espalhar novos detalhes pelo catálogo. Medir desempenho em celular antes de aumentar a complexidade de toda a frota.
+4. Se houver nova rodada visual, usar Falcon e X-wing como referência de acabamento e comparar silhueta e closes sob a mesma luz. Medir em um celular real antes de aumentar a complexidade da frota.
