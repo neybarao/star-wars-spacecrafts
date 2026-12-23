@@ -24,7 +24,7 @@ A rodada de acabamento refinou a geometria dos 18 modelos: placas chanfradas, fe
 
 ## Rodada de realismo · 23 de dezembro de 2026
 
-Os 18 modelos foram reconstruídos. Fichas, textos e fluxo da página foram mantidos. A rodada está em branch e pull request; só vai para `main` quando o Ney pedir publicação.
+Os 18 modelos foram reconstruídos. Fichas, textos e fluxo da página foram mantidos. A rodada foi publicada no mesmo dia pelo [pull request 1](https://github.com/neybarao/star-wars-spacecrafts/pull/1).
 
 **Como o código se divide**
 
@@ -62,6 +62,17 @@ Os 18 modelos foram reconstruídos. Fichas, textos e fluxo da página foram mant
 Os tempos são de uma única medição em servidor local. Ao arrastar em tela de 390 px, os quadros por segundo caíram de 10,5 para 7,8 na Falcon e de 30 para 8,8 no Executor. Sem GPU, esses números indicam apenas que cada quadro custa mais; não preveem o resultado em um celular.
 
 **Ainda não testado:** celular real, Safari, Firefox e tela cheia. O primeiro passo é abrir Falcon e Executor em um celular. Se houver lentidão, reduzir em `studio.js` as luzes com sombra do modo `compact` e, no visor, o limite de `setPixelRatio`.
+
+## Modo foto · 23 de dezembro de 2026
+
+O botão **Modo foto**, nos controles do visor, abre um painel para exportar a nave em PNG. O código fica em `src/photo-mode.js`; o visor cuida da câmera e do desenho.
+
+- **Fundos:** transparente, espaço, estúdio e terminal. São desenhados por código, sem imagens externas, e a prévia usa a mesma função do arquivo final.
+- **Formatos:** 16:9, 1:1, 4:5 e 9:16, com lado maior de 1920 ou 3840 px. A moldura na tela é o enquadramento exato do arquivo.
+- **Câmera:** girar, zoom, de cima e traseira continuam valendo. A roda segue rolando a página. Ao sair, a câmera volta para onde estava.
+- **Imagens grandes** são desenhadas em blocos de até 2048 px, para não depender do limite da placa de vídeo.
+- **Verificado no Chromium, sem GPU:** exportação transparente das 18 naves em 16:9 e 9:16 sem corte, os quatro fundos, 3840 px sem emenda entre blocos, PT e EN, teclado, tela cheia, perda do contexto gráfico e larguras de 320 a 1440 px.
+- **Ainda não testado:** celular real, Safari e Firefox, em especial o download no iPhone e a memória usada em 3840 px.
 
 ## Como retomar
 
