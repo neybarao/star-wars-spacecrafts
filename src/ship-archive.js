@@ -7,7 +7,7 @@ const archive = {
     rowLabel:'X-wing', type:'T-65', length:'13,4 m', context:['Facção','Aliança Rebelde'],
     summary:'O caça da Aliança Rebelde que Luke Skywalker pilotou na batalha da primeira Estrela da Morte.',
     official:'https://www.starwars.com/databank/x-wing-starfighter/',
-    home:[9,5,15], target:[0,0,.24],
+    home:[-9.4,6.2,13], target:[0,0,.6],
     story:['O caça da Aliança Rebelde',[
       ['01 / Função','Um caça versátil','O X-wing combina velocidade e capacidade de combate. O hiperdrive permite que ele faça viagens de longa distância.'],
       ['02 / Episódio IV','A batalha de Yavin','Luke Skywalker pilotou um X-wing no ataque que destruiu a primeira Estrela da Morte.'],
@@ -20,7 +20,7 @@ const archive = {
     rowLabel:'TIE Fighter',type:'TIE/ln',length:'8,99 m',context:['Facção','Império Galáctico'],
     summary:'O caça monoposto da frota imperial, com cabine esférica entre dois painéis hexagonais.',
     official:'https://www.starwars.com/databank/tie-fighter/',
-    home:[8.8,4.8,18.7],target:[0,0,0],
+    home:[-9.6,4.2,16],target:[0,0,0],
     story:['O símbolo da frota imperial',[
       ['01 / Função','Caça de curto alcance','O TIE Fighter foi projetado para combates rápidos e operava a partir de Destróieres Estelares e estações imperiais.'],
       ['02 / Trilogia original','Do outro lado do visor','Visto em Uma Nova Esperança, o caça é a contraparte imperial dos esquadrões rebeldes de X-wings.'],

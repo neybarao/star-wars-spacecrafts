@@ -1,375 +1,140 @@
 import * as T from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { ease, fuselage, Kit, machine, pod, range } from './hull-kit.js';
 
-// All geometry and surface maps in this module are authored for this archive.
-let wear;
-function paintMap() {
-  if(typeof document==='undefined')return undefined;
-  if(wear)return wear;
-  const c=document.createElement('canvas');c.width=c.height=512;
-  const ctx=c.getContext('2d');if(!ctx)return undefined;
-  let state=630;
-  const rng=()=>((state=(Math.imul(state,1664525)+1013904223)>>>0)/4294967296);
-  const im=ctx.createImageData(512,512);
-  for(let y=0;y<512;y++)for(let x=0;x<512;x++){
-    const i=(x+y*512)*4;
-    const n=229+6*Math.sin(x*.042+y*.12)+7*Math.cos(x*.026-y*.017)+(rng()-.5)*26;
-    im.data.set([n+1,n,n-4,255],i);
-  }
-  ctx.putImageData(im,0,0);
-  for(let j=0;j<170;j++){
-    const x=rng()*512,y=rng()*512,r=2+rng()*24;
-    const g=ctx.createRadialGradient(x,y,0,x,y,r);g.addColorStop(0,'rgba(36,25,19,.23)');g.addColorStop(1,'rgba(36,25,19,0)');
-    ctx.fillStyle=g;ctx.fillRect(x-r,y-r,r*2,r*2);
-  }
-  for(let j=0;j<490;j++){
-    const x=rng()*512,y=rng()*512,l=2+rng()*30;
-    ctx.strokeStyle=j%4?'rgba(43,36,26,.15)':'rgba(252,244,222,.15)';
-    ctx.lineWidth=.35+rng()*1.1;ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x+(rng()-.5)*3,y+l);ctx.stroke();
-  }
-  wear=new T.CanvasTexture(c);wear.colorSpace=T.SRGBColorSpace;wear.anisotropy=4;return wear;
-}
-const mat=(color,roughness=.78,metalness=.25)=>{
-  const map=paintMap();
-  return new T.MeshStandardMaterial({color,roughness,metalness,map:map??null,bumpMap:map??null,bumpScale:.010});
-};
-const light=(color,emissiveIntensity=.9)=>new T.MeshStandardMaterial({color,emissive:color,emissiveIntensity,roughness:.57});
-function mesh(g,mat,geo,x=0,y=0,z=0){
-  const m=new T.Mesh(geo,mat);m.position.set(x,y,z);g.add(m);return m;
-}
-const box=(g,m,x,y,z,w,h,l)=>mesh(g,m,new T.BoxGeometry(w,h,l),x,y,z);
-function zc(g,m,x,y,z,rA,rB,l,n=28){
-  const o=mesh(g,m,new T.CylinderGeometry(rA,rB,l,n),x,y,z);o.rotation.x=Math.PI/2;return o;
-}
-const torus=(g,m,x,y,z,r,t=.018)=>mesh(g,m,new T.TorusGeometry(r,t,7,25),x,y,z);
-function ell(g,m,x,y,z,rx,ry,rz){
-  const o=mesh(g,m,new T.SphereGeometry(1,28,16),x,y,z);o.scale.set(rx,ry,rz);return o;
-}
-function rod(g,m,a,b,r=.028,n=7){
-  const A=new T.Vector3(...a),B=new T.Vector3(...b),v=B.clone().sub(A),p=A.clone().lerp(B,.5);
-  const o=mesh(g,m,new T.CylinderGeometry(r,r,v.length(),n),...p);
-  o.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),v.normalize());return o;
-}
-function sliceAt(profile,z){
-  const first=profile[0],last=profile.at(-1);
-  if(z<=first[0])return first.slice(1);if(z>=last[0])return last.slice(1);
-  let i=1;while(profile[i][0]<z)i++;
-  const a=profile[i-1],b=profile[i],f=(z-a[0])/(b[0]-a[0]);
-  return a.slice(1).map((x,j)=>x+(b[j+1]-x)*f);
-}
-// Extra longitudinal rings preserve the proportions but round the broad forms.
-function refine(p,steps=6){
-  const out=[];
-  for(let i=0;i<p.length-1;i++){
-    const a=p[i-1]??p[i],b=p[i],c=p[i+1],d=p[i+2]??c;
-    for(let j=0;j<steps;j++){
-      const t=j/steps,t2=t*t,t3=t2*t;
-      const r=[b[0]+t*(c[0]-b[0])];
-      for(let k=1;k<=3;k++){
-        const x=.5*((2*b[k])+(-a[k]+c[k])*t+(2*a[k]-5*b[k]+4*c[k]-d[k])*t2+(-a[k]+3*b[k]-3*c[k]+d[k])*t3);
-        r.push(Math.max(Math.min(b[k],c[k]),Math.min(Math.max(b[k],c[k]),x)));
-      }
-      out.push(r);
-    }
-  }
-  return [...out,p.at(-1)];
-}
-function coord(profile,z,a,offset=0){
-  const [rx,ry,y=0]=sliceAt(profile,z);
-  return [(rx+offset)*Math.cos(a),y+(ry+offset)*Math.sin(a),z];
-}
-function surface(g,m,profile,zs,a0=0,a1=Math.PI*2,sides=32,offset=0){
-  const pts=[],uv=[],indices=[],norms=[];
-  for(const z of zs)for(let j=0;j<=sides;j++){
-    const a=a0+(a1-a0)*j/sides;pts.push(...coord(profile,z,a,offset));
-    uv.push(a/(2*Math.PI),z/8.8+.5);
-    const east=new T.Vector3(...coord(profile,z,a+.001,offset)).sub(new T.Vector3(...coord(profile,z,a-.001,offset)));
-    const long=new T.Vector3(...coord(profile,z+.008,a,offset)).sub(new T.Vector3(...coord(profile,z-.008,a,offset)));
-    east.cross(long).normalize();norms.push(...east);
-  }
-  const stride=sides+1;
-  for(let i=0;i<zs.length-1;i++)for(let j=0;j<sides;j++){
-    const k=i*stride+j,b=k+stride;indices.push(k,k+1,b,k+1,b+1,b);
-  }
-  const q=new T.BufferGeometry();
-  q.setAttribute('position',new T.Float32BufferAttribute(pts,3));q.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
-  q.setAttribute('normal',new T.Float32BufferAttribute(norms,3));q.setIndex(indices);
-  return mesh(g,m,q);
-}
-function hull(g,m,p,sides=44){
-  const o=surface(g,m,p,p.map(x=>x[0]),0,Math.PI*2,sides);
-  o.userData.occludesHotspots=true;return o;
-}
-function patches(g,p,palette,min,max,columns,rings,seed=42,rough=false){
-  const rng=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
-  const dz=(max-min)/columns;
-  for(let i=0;i<columns;i++)for(let j=0;j<rings;j++){
-    const z=min+i*dz, a=(j+.085+rng()*.12+(i%2)*.18)*Math.PI*2/rings;
-    const b=a+(.45+rng()*.40)*Math.PI*2/rings;
-    const l=dz*(.60+rng()*.32), o=.010+rng()*(rough?.044:.025);
-    const material=palette[Math.floor(rng()*palette.length)];
-    surface(g,material,p,[z,z+l*.53,z+l],a,b,rough?5:3,o);
-  }
-}
-function tracer(g,p,m,z0,z1,a,r=.013,steps=8,offset=.037){
-  for(let i=0;i<steps;i++){
-    const z=z0+(z1-z0)*i/steps, end=z0+(z1-z0)*(i+1)/steps;
-    rod(g,m,coord(p,z,a,offset),coord(p,end,a,offset),r,5);
-  }
-}
-function serviceBay(g,p,m,z,a,len=.33){
-  surface(g,m.dark,p,[z-len*.52,z,z+len*.52],a-.14,a+.14,6,.035);
-  for(const t of [-.14,.14])tracer(g,p,m.edge,z-len*.50,z+len*.50,a+t,.017,3,.052);
-  for(let i=0;i<6;i++){
-    const k=z-len*.38+len*.15*i;
-    rod(g,i%3?m.edge:m.pale,coord(p,k,a-.11,.057),coord(p,k,a+.11,.057),.010,5);
-  }
-}
-function markerLamps(g,shape,z,side,count,dz,warm,dark){
-  for(let i=0;i<count;i++){
-    const p=coord(shape,z+dz*i,side>0?.15:Math.PI-.15,.036),a=side*.16;
-    const base=box(g,dark,...p,.054,.08,.104);base.rotation.z=a;
-    p[0]+=side*.028;const lamp=box(g,warm,...p,.012,.015,.047);lamp.rotation.z=a;
-  }
-}
-function engine(g,m,x,y,z,r,len=1){
-  zc(g,m.base,x,y,z+len*.38,r*.82,r*.69,len*.87,36);
-  zc(g,m.pale,x,y,z+.09,r*.89,r*.78,len*.19,34);
-  const nozzle=[[r*.58,-.177],[r*.86,-.177],[r*.89,-.142],[r*.844,-.103],[r*.81,.026],[r*.72,.145],[r*.485,.145],[r*.48,.047],[r*.55,-.10],[r*.58,-.177]];
-  const shell=mesh(g,m.edge,new T.LatheGeometry(nozzle.map(([a,b])=>new T.Vector2(a,b*len)),36),x,y,z);
-  shell.rotation.x=Math.PI/2;
-  torus(g,m.pale,x,y,z-.169*len,r*.811,r*.029);
-  torus(g,m.dark,x,y,z-.181*len,r*.608,r*.043);
-  zc(g,m.dark,x,y,z+.069*len,r*.51,r*.52,.033,28);
-  zc(g,m.engine,x,y,z+.044*len,r*.418,r*.42,.014,28);
-  zc(g,m.edge,x,y,z+.025*len,r*.16,r*.16,.037,18);
-  for(let j=0;j<12;j++){
-    const a=j*Math.PI/6,c=Math.cos(a),s=Math.sin(a);
-    rod(g,m.edge,[x+r*.18*c,y+r*.18*s,z+.005*len],[x+r*.47*c,y+r*.47*s,z-.019*len],r*.021,4);
-    if(j%2===0)rod(g,m.edge,[x+r*.72*c,y+r*.72*s,z+.30*len],[x+r*.84*c,y+r*.84*s,z+.02],r*.043,5);
-  }
-}
-function pack(g){
-  const buckets=new Map(),remove=[];g.updateMatrixWorld(true);
-  g.traverse(o=>{
-    if(!o.isMesh||o.userData.occludesHotspots||o.geometry.type==='SphereGeometry')return;
-    const q=o.geometry.index?o.geometry.toNonIndexed():o.geometry.clone();q.applyMatrix4(o.matrixWorld);
-    if(!buckets.has(o.material))buckets.set(o.material,[]);buckets.get(o.material).push(q);remove.push(o);
-  });
-  for(const o of remove){o.removeFromParent();o.geometry.dispose();}
-  for(const [m,list] of buckets){
-    const geo=mergeGeometries(list);if(geo)mesh(g,m,geo);
-    list.forEach(x=>x.dispose());
-  }
-  return g;
-}
+const {sin,cos,PI}=Math;
 
 function buildTantive(){
-  const g=new T.Group();
-  const m={base:mat(0xaaa498),pale:mat(0xc7bdb0),gray:mat(0x817d70),dark:mat(0x24282d),edge:mat(0x4d4c47,.68,.43),
-    red:mat(0x734139),grayRed:mat(0x96544a),engine:light(0xe28e68,.77),lights:light(0xb4d7ed,.9)};
-  const neck=[[-3.06,.80,.42,0],[-2.55,1.07,.59,0],[-1.81,.82,.49,0],[-1.28,.54,.39,0],[-.94,.43,.36,0],[.07,.38,.31,0],[1.15,.38,.31,0],[2.53,.41,.33,0],[3.09,.55,.36,0],[3.26,.51,.32,0]];
-  const spine=refine(neck,4);
-  hull(g,m.base,spine,60);
-  patches(g,spine,[m.pale,m.base,m.base,m.gray,m.base,m.base,m.red],-2.67,3.10,24,14,114);
-  for(const z of [-2.26,-1.89,-1.12,-.77,-.26,.62,1.24,1.93,2.42]){
-    surface(g,z===-.77||z===1.93?m.red:m.edge,neck,[z,z+.045],0,Math.PI*2,34,.027);
+  const k=new Kit({tile:1.3,seed:175}),{gear,dark,steel,burnt,parts}=machine(k),rand=k.rand;
+  const white=k.material(0xada99d,{skin:'capital'}),pale=k.material(0xbab6aa,{skin:'capital'}),aged=k.material(0x8d897e,{skin:'capital'}),red=k.material(0x642d24,{skin:'capital'});
+  const lamp=k.material(0xffefd0,{skin:null,glow:0xffdc9a,glowPower:1.9}),glow=k.material(0xe0f1ff,{skin:null,glow:0x7cc0ff,glowPower:3}),blocks=[gear,aged,white,dark,steel];
+  const paint=()=>{const q=rand();return q<.28?aged:q<.64?white:pale;};
+  const lights=(surface,n,size=.009)=>{for(const _ of range(n))k.block(lamp,surface(rand(),rand()),[size,size,size]);};
+  // Transverse hammerhead: a drum lying across the bow with rounded ends.
+  const Z=3.72,drum=(a,x)=>{const t=Math.max(0,Math.abs(x)-.92)/.36,f=Math.sqrt(Math.max(.02,1-t*t*.80));return [x,cos(a)*.43*f,Z+sin(a)*.56*f];};
+  k.loft(white,range(29).map(i=>{const x=-1.28+i*2.56/28;return range(28).map(j=>drum(j*PI/14,x));}),{shell:true,smooth:true});
+  for(const x0 of [-.90,-.44,.02,.48])for(const j of range(12)){const a=j*PI/6;if(sin(a+.26)<-.75)continue;k.skinPlate(j===0||j===6?red:paint(),(a,x)=>drum(a,x),[a+.015,a+PI/6-.015],[x0,x0+.42],.016,{nu:3,flip:true});}
+  for(const s of [1,-1]){
+    k.lathe(red,[[.42,-.04],[.445,0],[.445,.05],[.40,.09]].map(([r,h])=>[r*1.03,h]),[s*.98,0,Z],[s,0,0],36);k.lathe(aged,[[.30,0],[.29,.05],[.14,.09],[0,.095]],[s*1.255,0,Z],[s,0,0],28);
+    for(const i of range(10)){const a=i*PI/5;k.block(gear,[s*1.27,cos(a)*.20,Z+sin(a)*.20],[.06,.05,.05]);}
   }
-  for(const s of [-1,1]){
-    for(let i=0;i<14;i++){
-      const z=-1.25+i*.235,rad=.39+(i<3?.14/(i+1):0);
-      box(g,i%4===0?m.red:m.gray,s*rad,.15,z,.12,.13,.145);
-      if(i%2===0)box(g,m.dark,s*(rad+.064),.151,z,.026,.05,.095);
-    }
-    rod(g,m.edge,[s*.88,.26,-2.41],[s*.48,.26,-1.13],.063);
-    rod(g,m.pale,[s*.35,.22,-.82],[s*.35,.22,2.49],.035);
-    markerLamps(g,neck,.54,s,8,.22,m.lights,m.dark);
-    const ring=mesh(g,m.red,new T.TorusGeometry(.25,.037,8,28),s*.535,-.085,.02);ring.rotation.y=Math.PI/2;
-    const dock=mesh(g,m.dark,new T.CylinderGeometry(.21,.24,.14,20),s*.507,-.085,.02);dock.rotation.z=Math.PI/2;
+  for(const v of [.12,.0,-.12])lights((u)=>[-1.05+2.1*u,v,Z+Math.sqrt(1-(v/.43)**2)*.56+.012],30,.010);k.block(dark,[0,.24,Z+.47],[1.3,.05,.06],{r:[-.6,0,0]});k.block(lamp,[0,.245,Z+.500],[.9,.012,.012]);
+  // Slender neck, widening through the midships section.
+  const f=fuselage([[3.40,.32,-.27,.27,.09],[2.6,.33,-.29,.29,.10],[1.3,.36,-.32,.32,.11],[.9,.47,-.40,.40,.13],[-.9,.52,-.44,.44,.14],[-1.35,.66,-.52,.52,.16],[-2.45,.74,-.58,.58,.17]]);
+  k.loft(aged,f.rings,{shell:true});
+  for(const s of [1,-1]){
+    k.tiles(f.side(s),[.03,.97],[-2.4,3.35],3,30,(i,j)=>j===12||j===13||j===23?red:paint(),.014,{flip:s<0});k.tiles(f.shoulder(s),[.05,.95],[-2.4,3.35],1,18,paint,.012,{flip:s<0});
+    lights((u,v)=>{const z=-2.3+5.5*u;return [s*(f.at(z)[1]+.014),-.10+v*.2,z];},70);
+    // Escape pods sit in ranks below the waist.
+    for(const i of range(7)){const z=.72-i*.23,x=f.at(z)[1];k.tube(white,[s*(x-.02),-.17,z],[s*(x+.075),-.17,z],.080,.072,16);k.tube(red,[s*(x+.07),-.17,z],[s*(x+.085),-.17,z],.050,.045,14);}
+    k.pipe(steel,[[s*.30,.31,3.2],[s*.33,.34,1.5],[s*.44,.42,.7]],.018);k.machinery(blocks,[s*(f.at(-1.7)[1]+.012),.08,-1.7],[0,1,0],[0,0,-s],[.36,.9],{cell:.09,high:.07});
   }
-  for(const z of [-1.51,-1.32,-.81,-.66,.49,.65,1.75,1.93,2.54,2.69]){
-    surface(g,m.dark,spine,[z,z+.017],0,Math.PI*2,50,.032);
-    surface(g,m.pale,spine,[z+.018,z+.05],0,Math.PI*2,50,.048);
-    for(let i=0;i<12;i++){
-      const a=i*Math.PI/6;
-      const [x,y]=coord(spine,z+.03,a,.051);
-      const o=box(g,m.edge,x,y,z+.03,.050,.028,.071);o.rotation.z=a-Math.PI/2;
-    }
+  k.tiles(f.deck,[.03,.97],[-2.4,3.35],3,28,(i,j)=>j===11||j===12?red:paint(),.014,{flip:true});k.tiles(f.keel,[.03,.97],[-2.4,3.35],2,16,paint,.012);
+  k.deckMachinery(blocks,[0,.46,-1.0],[.46,.8],{cell:.10,high:.12});
+  // Twin turrets above and below, sensor dish and masts.
+  for(const v of [1,-1]){
+    k.lathe(gear,v>0?[[.22,.38],[.22,.50],[.17,.56],[0,.58]]:[[0,-.58],[.17,-.56],[.22,-.50],[.22,-.38]],[0,0,.18],[0,1,0],24);k.block(white,[0,v*.60,.16],[.20,.12,.24]);for(const x of [-.055,.055]){k.tube(steel,[x,v*.61,.22],[x,v*.65,.76],.022,.017,8);k.tube(dark,[x,v*.647,.70],[x,v*.654,.82],.028,.028,8);}
   }
-  for(const face of [.75,2.38,3.9,5.55]){
-    tracer(g,spine,m.edge,-2.15,2.21,face,.018,24,.059);
-    tracer(g,spine,m.gray,-.84,2.45,face+.076,.012,20,.043);
-    for(const z of [-1.79,-.27,.90,2.19])serviceBay(g,spine,m,z,face+.18,.29);
+  k.tube(gear,[0,.50,-1.95],[0,.80,-1.95],.055,.040,12);k.at({p:[0,.84,-1.92],r:[.95,0,0]},()=>{k.lathe(pale,[[.30,.10],[.18,.03],[0,0]],[0,0,0],[0,1,0],32);k.lathe(aged,[[0,-.015],[.18,.012],[.305,.095]],[0,0,0],[0,1,0],32);k.ring(gear,[0,.098,0],[0,1,0],.302,.010,32);k.tube(steel,[0,0,0],[0,.19,0],.010,.007,6);});
+  for(const [x,z,l] of [[-.2,-1.3,.40],[.22,-1.42,.30]])k.tube(steel,[x,.50,z],[x,.50+l,z-.04],.011,.006,6);
+  // Broad engine block with eleven drives in rows of four, three and four.
+  const block=fuselage([[-1.75,.70,-.54,.54,.15],[-2.15,1.28,-.76,.76,.20],[-2.70,1.36,-.82,.82,.20],[-3.05,1.32,-.80,.80,.20]]);k.loft(white,block.rings,{shell:true});
+  for(const s of [1,-1]){k.tiles(block.side(s),[.04,.96],[-3.0,-2.18],3,2,(i)=>i===1?red:paint(),.022,{flip:s<0});k.tiles(block.shoulder(s),[.05,.95],[-3.0,-2.18],1,2,paint,.018,{flip:s<0});k.block(red,[s*1.40,0,-2.55],[.08,.34,.55]);}
+  k.tiles(block.deck,[.03,.97],[-3.0,-2.18],5,2,paint,.022,{flip:true});k.tiles(block.keel,[.03,.97],[-3.0,-2.18],5,2,paint,.022);
+  k.deckMachinery(blocks,[0,.84,-2.62],[1.6,.42],{cell:.12,high:.10});k.block(dark,[0,0,-3.06],[2.4,1.4,.08]);k.faceMachinery(blocks,[0,0,-3.10],[2.3,1.3],{aft:true,cell:.15,high:.14});
+  const drives=[...[-.98,-.33,.33,.98].flatMap(x=>[[x,.52],[x,-.52]]),[-.66,0],[0,0],[.66,0]];
+  for(const [x,h] of drives){
+    k.lathe(white,[[.24,-4.02],[.285,-3.86],[.295,-3.30],[.25,-3.02]],[x,h,0],[0,0,1],30,{shell:true});k.nozzle({shell:burnt,inner:burnt,glow},[x,h,-3.92],.255,.46,{n:28});
+    k.wrap([x,h],[-3.80,-3.36],6,.294,.016,i=>i%6===1?red:paint(),{nu:3});k.ring(gear,[x,h,-3.32],[0,0,1],.292,.016,28);k.ring(steel,[x,h,-3.90],[0,0,1],.272,.018,28);
+    for(const i of range(8)){const a=i*PI/4+.2;k.block(gear,[x+cos(a)*.250,h+sin(a)*.250,-4.16],[.035,.028,.28],{r:[0,0,a-PI/2]});}
   }
-  // The transverse hammerhead is a double-ended pressure hull.
-  const head=zc(g,m.pale,0,.06,3.46,.49,.52,.89,44);head.scale.y=1.80;head.userData.occludesHotspots=true;
-  for(const s of [-1,1]){
-    const flared=mesh(g,m.base,new T.CylinderGeometry(.571,.41,.57,38),s*.744,.06,3.46);flared.rotation.z=-s*Math.PI/2;
-    const rim=mesh(g,m.grayRed,new T.CylinderGeometry(.55,.571,.12,38),s*1.053,.06,3.46);rim.rotation.z=-s*Math.PI/2;
-    const outer=mesh(g,m.pale,new T.CylinderGeometry(.445,.55,.25,38),s*1.205,.06,3.46);outer.rotation.z=-s*Math.PI/2;
-    const end=mesh(g,m.dark,new T.CylinderGeometry(.365,.419,.09,30),s*1.35,.06,3.46);end.rotation.z=-s*Math.PI/2;
-    for(let i=0;i<6;i++){
-      const a=(i-.5)*.28;
-      box(g,m.dark,s*(.53+i*.126),.095+Math.sin(a)*.09,3.944+Math.sin(a)*.011,.108,.090,.028);
-      box(g,m.lights,s*(.53+i*.126),.100+Math.sin(a)*.09,3.963+Math.sin(a)*.011,.073,.034,.010);
-    }
-    for(let i=0;i<7;i++){
-      const a=i*Math.PI*2/7;
-      rod(g,m.edge,[s*1.19,.06+.483*Math.sin(a),3.46+.483*Math.cos(a)],[s*1.29,.06+.429*Math.sin(a),3.46+.429*Math.cos(a)],.013);
-    }
-  }
-  for(let i=0;i<8;i++)box(g,i%3?m.gray:m.red,-.72+i*.2,.53,3.51,.11,.038,.30);
-  for(const sign of [-1,1]){
-    for(const z of [3.11,3.47,3.75]){
-      rod(g,m.edge,[sign*.34,.551,z],[sign*.87,.493,z],.013,5);
-      rod(g,m.gray,[sign*.91,.498,z],[sign*1.21,.386,z],.012,5);
-    }
-    for(let j=0;j<9;j++){
-      const x=sign*(.39+j*.101);
-      box(g,j%4===0?m.red:m.pale,x,-.378,3.47,.067,.032,.41);
-      box(g,m.dark,x,-.398,3.35,.032,.010,.062);
-    }
-  }
-  // 11 distinct engines, held in a structural bank rather than one glowing surface.
-  const count=[4,3,4];
-  for(let row=0;row<3;row++)for(let j=0;j<count[row];j++){
-    const x=(j-(count[row]-1)*.5)*.765,y=(row-1)*.68,z=-4.25+(row===1?-.035:0);
-    engine(g,m,x,y,z,.394,1.38);
-    box(g,m.dark,x,y,z+.65,.53,.45,.65);
-  }
-  for(const s of [-1,1]){
-    box(g,m.red,s*1.07,.49,-2.87,.55,.22,.75);
-    for(const h of [-.72,.68])rod(g,m.edge,[s*1.53,h,-3.57],[s*.62,h*.45,-1.84],.073);
-    for(let i=0;i<5;i++)box(g,m.pale,s*(.50+i*.18),.87,-3.34,.084,.09,.44);
-  }
-  return pack(g);
+  return k.finish([{p:[0,.3,-4.9],color:0x80c2ff,power:3.2,reach:2.4},{p:[0,-.4,-4.9],color:0x80c2ff,power:2.2,reach:2.2}]);
 }
 
 function buildHome(){
-  const g=new T.Group();
-  const m={base:mat(0x827a6c,.87),pale:mat(0x9a8d7a,.88),gray:mat(0x776d60,.9),dark:mat(0x302e2e,.85),edge:mat(0x564c44,.83,.33),
-    bronze:mat(0x86664a,.84),engine:light(0x80a6bc,.69),window:light(0xd7aa77,.79)};
-  const p=[[-4.18,.17,.18,.02],[-4.02,.62,.42,0],[-3.63,1.00,.68,-.01],[-2.98,1.36,.86,-.03],[-2.02,1.54,.90,-.04],[-1.08,1.58,.85,-.12],[-.31,1.48,.72,-.055],[.57,1.30,.63,0],[1.55,1.11,.56,.035],[2.53,.83,.46,.035],[3.30,.62,.36,.02],[3.96,.344,.247,0],[4.25,.17,.15,0],[4.34,.01,.01,0]];
-  const shell=refine(p,7);
-  hull(g,m.base,shell,80);
-  const tone=[m.base,mat(0x877d6d,.86),mat(0x817566,.88),mat(0x8e8170,.9),m.base];
-  patches(g,shell,tone,-3.89,4.20,31,23,333);
-  // Layered shell channels, narrow capsule inserts and small lit ports on each deck.
-  for(const a of [.19,.40,.84,1.17,1.99,2.54,2.86,3.46,4.33,5.04,5.75,6.01]){
-    tracer(g,shell,m.edge,-3.63,3.94,a,.010,28,.031);
-    for(let n=0;n<18;n++){
-      const z=-3.61+n*.42, ar=a+.045+.02*Math.sin(n*1.42);
-      const ar2=ar+.034+.023*(n%4);
-      surface(g,n%6===0?m.dark:m.pale,shell,[z,z+.058+(n%5)*.023],ar,ar2,3,.047);
-      if(n%3===0)surface(g,m.window,shell,[z+.022,z+.048],ar+.010,ar+.030,2,.050);
-    }
+  const k=new Kit({tile:1.3,seed:186}),{gear,dark,steel,burnt,parts}=machine(k),rand=k.rand;
+  const hull=k.material(0x918d86,{skin:'capital',relief:.35,metal:.22}),pale=k.material(0xa19d95,{skin:'capital',relief:.35,metal:.22}),blue=k.material(0x868684,{skin:'capital',relief:.35,metal:.24}),warm=k.material(0x837a71,{skin:'capital',relief:.35});
+  const lamp=k.material(0xfff0d0,{skin:null,glow:0xffdf9c,glowPower:1.9}),glow=k.material(0xe4f4ff,{skin:null,glow:0x86c6ff,glowPower:2.8}),blocks=[gear,blue,warm,dark];
+  // Grown rather than built: a smooth, swelling cigar with no straight run.
+  const h=pod(ease([[4.62,.05,.04,.05],[4.25,.36,.22,.26],[3.2,.74,.42,.46],[1.7,1.02,.60,.60],[.1,1.22,.70,.68],[-1.5,1.30,.74,.72],[-2.9,1.12,.64,.62],[-3.8,.80,.48,.46],[-4.15,.62,.38,.36]],5),.92);
+  k.loft(hull,h.rings(56),{shell:true,smooth:true});
+  // Long flowing armour strips follow the length of the hull.
+  for(const i of range(18)){
+    const a0=i*PI/9+.02,a1=a0+PI/9-.04;let z=4.0-rand()*.7;
+    while(z>-3.6){const l=.7+rand()*1.7,end=Math.max(-3.9,z-l);if(rand()<.80)k.skinPlate(rand()<.24?blue:rand()<.16?warm:pale,h.skin,[a0+rand()*.05,a1-rand()*.05],[end,z],.016+rand()*.018,{nu:4,nv:Math.max(3,Math.round(l*5))});z=end-.05;}
   }
-  for(const side of [-1,1]){
-    const sections=[[-3.59,.61,.55,.14,.47],[-2.90,1.06,.42,.39,.63],[-2.18,1.38,.29,.42,.72],[-1.39,1.47,.29,.45,.83],[-.42,1.39,.18,.44,.68],[.28,1.31,.16,.36,.59],[1.09,1.03,.13,.37,.62],[2.03,.83,.17,.33,.58],[2.93,.63,.13,.31,.45]];
-    sections.forEach(([z,x,y,r,l],i)=>{
-      const u=side*(x+(side<0&&i%3===0?.13:0));
-      ell(g,i%3===0?m.bronze:m.pale,u,y,z,r,r*.65,l);
-      ell(g,i%2===0?m.gray:m.base,u*1.027,-y*.94-.12,z+.07,r*.94,r*.60,l*.94);
-      for(let j=0;j<4;j++){
-        const dz=(j-1.5)*l*.27;
-        box(g,m.dark,u+side*r*.80,y+.065,z+dz,.06,.045,.086);
-        if(j%3!==1)box(g,m.window,u+side*r*.84,y+.068,z+dz,.014,.012,.050);
-      }
-      rod(g,m.edge,[u*.96,y+.064,z+l*.43],[u*1.035,y+.04,z-l*.43],.014,6);
-      for(let j=0;j<7;j++){
-        const offset=(j-3)*l*.17;
-        const rr=r*Math.sqrt(Math.max(.15,1-(offset/l)**2));
-        rod(g,m.edge,[u-side*rr*.35,y+rr*.53,z+offset],[u+side*rr*.70,y+rr*.44,z+offset+l*.028],.009,5);
-      }
-    });
-    for(const z of [-2.93,-2.32,-1.7,-1.12,-.30,.38,1.04,1.72,2.35]){
-      markerLamps(g,p,z,side,6,.068,m.window,m.dark);
-    }
-    const x=side*.62;
-    engine(g,m,x,.14,-3.95,.225,.48);
-    engine(g,m,side*.91,-.22,-3.77,.188,.50);
-    engine(g,m,side*.33,-.35,-4.06,.22,.51);
-    ell(g,m.gray,side*.57,-.34,-3.60,.31,.38,.55);
+  // Smooth pods emerge from the shell: observation, sensor and bay volumes.
+  const blister=(a,z,w,l,height,material)=>{
+    const c=new T.Vector3(...h.skin(a,z)),e=.01,u=new T.Vector3(...h.skin(a+e,z)).sub(c).normalize(),along=new T.Vector3(...h.skin(a,z+e)).sub(c).normalize(),n=u.clone().cross(along).normalize();
+    const m=new T.Matrix4().makeBasis(u,n,along.clone().multiplyScalar(-1)).setPosition(c.addScaledVector(n,-height*.30)).scale(new T.Vector3(w*1.18,height*.86,l*1.22));
+    k.add(new T.SphereGeometry(1,32,20),material,{matrix:m,shell:true});
+    const collar=new T.TorusGeometry(1,.030,6,44).rotateX(PI/2);k.add(collar,gear,{matrix:m.clone().multiply(new T.Matrix4().makeTranslation(0,.36,0).scale(new T.Vector3(.935,.6,.935)))});
+    for(const _ of range(10)){const q=rand()*2*PI,t=.35+rand()*.35,p=new T.Vector3(cos(q)*cos(t),sin(t),sin(q)*cos(t)).multiplyScalar(1.012).applyMatrix4(m);k.block(lamp,p,[.010,.010,.010]);}
+  };
+  for(const row of [[1.57,2.35,.30,.78,.20,pale],[1.35,.75,.34,.70,.26,hull],[1.86,-.35,.38,.82,.30,blue],[1.45,-1.55,.42,.78,.34,pale],[1.70,-2.75,.34,.62,.28,hull],
+    [.35,2.0,.24,.72,.20,hull],[.22,.35,.30,.92,.24,pale],[.42,-1.25,.32,.70,.28,blue],[.15,-2.55,.30,.72,.24,hull],[2.78,1.55,.26,.80,.22,pale],[2.95,-.15,.30,.78,.26,hull],[2.70,-1.75,.34,.86,.28,pale],[3.02,-2.95,.24,.52,.20,blue],
+    [4.45,1.2,.36,.88,.22,hull],[4.95,-.9,.36,.80,.24,pale],[4.55,-2.2,.38,.70,.26,blue],[5.65,.55,.28,.74,.20,warm],[3.75,-.95,.28,.74,.20,hull]])blister(...row);
+  // Recessed galleries of windows along each flank.
+  for(const [a,z0,z1] of [[.72,3.4,-3.2],[2.42,3.3,-3.2],[-.42,3.0,-3.0],[3.56,3.0,-3.0]]){
+    const line=range(34).map(i=>{const z=z0+(z1-z0)*i/33,p=new T.Vector3(...h.skin(a,z));return p.multiply(new T.Vector3(1.012,1.012,1)).toArray();});k.pipe(gear,line,.020,6);
+    for(const _ of range(90)){const z=z0+(z1-z0)*rand(),p=new T.Vector3(...h.skin(a+(rand()<.5?-1:1)*(.035+rand()*.03),z)).multiply(new T.Vector3(1.020,1.020,1));k.block(lamp,p,[.012,.012,.020]);}
   }
-  const dorsal=[[-2.63,.64,.18,.58],[-2.05,.57,.24,.75],[-1.1,.56,.22,.73],[-.46,.46,.17,.64],[.18,.32,.12,.60],[1.31,.37,.19,.49],[2.09,.28,.10,.45],[2.53,.22,.12,.41]];
-  dorsal.forEach(([z,w,h,y],i)=>{
-    ell(g,i===2?m.bronze:m.pale,Math.sin(i*1.8)*.16,y,z,w,h,.33+(i%4)*.094);
-    for(let j=0;j<6;j++){
-      const x=(j-2.5)*w*.25;
-      if(j%3!==0)box(g,m.window,x,y+.07,z+.27,.045,.016,.023);
-    }
-  });
-  engine(g,m,0,.11,-4.20,.235,.53);
-  return pack(g);
+  for(const _ of range(260)){const z=-3.7+7.4*rand(),a=rand()*2*PI,p=new T.Vector3(...h.skin(a,z)).multiply(new T.Vector3(1.022,1.022,1));k.block(rand()<.7?lamp:gear,p,[.012,.012,.014]);}
+  // Bow hangar and stern propulsion.
+  k.block(dark,[-.98,-.02,1.35],[.16,.18,.88],{r:[0,.17,0]});k.block(lamp,[-1.055,.02,1.35],[.012,.016,.70],{r:[0,.17,0]});k.block(dark,[.98,-.02,1.35],[.16,.18,.88],{r:[0,-.17,0]});k.block(lamp,[1.055,.02,1.35],[.012,.016,.70],{r:[0,-.17,0]});
+  k.loft(gear,[h.rings(40).at(-1),h.rings(40).at(-1).map(([x,y])=>[x*.92,y*.92,-4.24])]);k.faceMachinery(blocks,[0,0,-4.24],[.90,.46],{aft:true,cell:.09,high:.09});
+  for(const [x,y,r] of [[-.30,.13,.155],[.30,.13,.155],[0,-.12,.165],[-.50,-.10,.10],[.50,-.10,.10],[0,.23,.09]]){k.lathe(pale,[[r*1.08,-4.42],[r*1.20,-4.32],[r*1.12,-4.05]],[x,y,0],[0,0,1],26);k.nozzle({shell:burnt,inner:burnt,glow},[x,y,-4.24],r,.30,{n:24});}
+  return k.finish([{p:[0,.05,-4.95],color:0x8ccaff,power:2,reach:2}]);
 }
 
 function buildHand(){
-  const g=new T.Group();
-  const m={base:mat(0x53565c,.78),pale:mat(0x73757b,.72,.34),gray:mat(0x4c5158,.76),dark:mat(0x1b2025,.79),edge:mat(0x30353b,.73,.37),
-    gold:mat(0x947844,.81),ash:mat(0x777164,.88),engine:light(0x82b4d2,.84),window:light(0xcfb076,.64)};
-  const p=[[-4.22,.55,.31,-.065],[-3.99,.84,.52,-.09],[-3.60,1.03,.59,-.09],[-3.05,1.05,.63,-.06],[-2.16,.92,.66,-.05],[-1.5,.74,.47,-.03],[-.96,.60,.46,0],[-.13,.58,.45,.01],[.53,.68,.45,.02],[1.21,.91,.51,.025],[1.98,1.13,.47,.02],[2.79,1.05,.36,.005],[3.51,.78,.25,-.01],[4.02,.41,.16,-.04],[4.34,.15,.075,-.08],[4.38,.02,.02,-.09]];
-  const shell=refine(p,7);
-  hull(g,m.base,shell,64);
-  const shellPlates=[m.base,mat(0x51565d,.79),mat(0x5b5d62,.77),mat(0x585c63,.80),m.base];
-  patches(g,shell,shellPlates,-4.08,4.14,33,19,3914);
-  for(const a of [.19,.55,.86,1.27,1.87,2.29,2.68,3.02,3.57,4.14,4.63,5.18,5.69]){
-    tracer(g,shell,m.edge,-3.85,3.99,a,.010,33,.035);
-    for(let j=0;j<16;j++){
-      const z=-3.78+j*.48, da=.055+.02*(j%4);
-      surface(g,j%5?m.edge:m.ash,shell,[z,z+.020+(j%3)*.016],a-.038,a+da,3,.043);
-      if((j+a*10)%3<.8)surface(g,m.window,shell,[z+.035,z+.058],a+.008,a+.026,2,.044);
-    }
+  const k=new Kit({tile:1.2,seed:197}),{gear,dark,steel,burnt,parts}=machine(k),rand=k.rand;
+  const hull=k.material(0x5f666e,{skin:'capital',metal:.26}),pale=k.material(0x747a80,{skin:'capital',metal:.26}),shade=k.material(0x474d55,{skin:'capital',metal:.28}),tan=k.material(0x67604f,{skin:'capital'}),deep=k.material(0x3a4c62,{skin:'capital'});
+  const lamp=k.material(0xffecc8,{skin:null,glow:0xffd28a,glowPower:1.9}),glow=k.material(0xe2f2ff,{skin:null,glow:0x7abcff,glowPower:3}),blocks=[gear,shade,dark,hull,steel];
+  const paint=()=>{const q=rand();return q<.015?tan:q<.07?deep:q<.36?shade:q<.70?hull:pale;};
+  // Spindle hull: flared prow, narrow neck and a heavy stern.
+  const h=pod(ease([[4.75,.05,.10,.10],[4.35,.24,.34,.32],[3.7,.36,.46,.42],[2.8,.35,.40,.38],[1.6,.42,.42,.40],[0,.54,.50,.48],[-1.6,.64,.58,.56],[-2.9,.70,.62,.60],[-3.7,.66,.60,.58],[-4.1,.58,.54,.52]],4),1);
+  k.loft(shade,h.rings(40),{shell:true,smooth:true});
+  const n=14;let z=4.25;
+  while(z>-4.0){
+    const l=.24+rand()*.26,end=Math.max(-4.05,z-l),band=rand()<.05;
+    for(const i of range(n)){if(rand()<.05)continue;k.skinPlate(band?tan:paint(),h.skin,[i*2*PI/n+.016,(i+1)*2*PI/n-.016],[end+.008,z-.008],.014+rand()*.018,{nu:3,nv:2});}z=end;
   }
-  for(const a of [.37,1.11,2.08,2.78,3.8,5.56]){
-    for(const z of [-3.41,-2.82,-1.88,-.82,.71,1.50,2.19])serviceBay(g,shell,m,z,a,.224);
+  for(const _ of range(360)){const zz=-3.9+8*rand(),a=rand()*2*PI,p=new T.Vector3(...h.skin(a,zz)).multiply(new T.Vector3(1.055,1.055,1));k.block(rand()<.8?lamp:gear,p,[.012,.012,.016]);}
+  // Armoured spines and side sponsons.
+  for(const a of [PI/2,-PI/2,.42,PI-.42,-.42,PI+.42]){
+    const spine=Math.abs(cos(a))<.1;
+    for(const i of range(24)){const zz=3.5-i*.31,p=new T.Vector3(...h.skin(a,zz)).multiply(new T.Vector3(1.03,1.03,1));k.block(i%6===2?tan:blocks[i%5],p,[spine?.20:.11,.075+rand()*.06,.22],{r:[0,0,a-PI/2]});}
   }
-  for(const s of [-1,1]){
-    const a=s>0?.04:Math.PI-.16;
-    surface(g,m.gold,shell,Array.from({length:65},(_,i)=>-3.92+i*8.02/64),a+.017,a+.111,5,.053);
-    for(let i=0;i<14;i++){
-      const z=-3.62+i*.245,[x,y]=coord(p,z,s>0?-.25:Math.PI+.25,.062);
-      box(g,i%3===1?m.ash:m.dark,x,y,z,.086,.108,.144);
-      if(i%2===0)box(g,m.window,x+s*.05,y+.015,z,.017,.024,.067);
-    }
-    for(const z of [1.00,1.49,1.96,2.45,2.94,3.42]){
-      const x=s*coord(p,z,.56,.035)[0],y=coord(p,z,.56,.035)[1];
-      box(g,m.edge,x,y,z,.145,.072,.27);
-      rod(g,m.pale,[x,y+.04,z-.115],[x,y+.04,z+.115],.019);
-    }
-    for(const [x,y,z,r] of [[.71,.15,-4.17,.25],[.41,-.29,-4.26,.20]]){
-      engine(g,m,s*x,y,z,r,1.00);
-    }
-    const rail=box(g,m.pale,s*.86,-.06,-2.48,.19,.58,1.31);rail.rotation.y=s*-.16;
-    rod(g,m.edge,[s*.83,.39,-3.42],[s*.64,.38,-1.91],.059);
-    rod(g,m.ash,[s*.90,.21,-3.30],[s*.63,.19,-1.38],.034);
+  const fin=(s,points,w,material)=>k.loft(material,[points.map(([zz,y])=>[-w,y*s,zz]),points.map(([zz,y])=>[-w*.55,y*s*1.015,zz]),points.map(([zz,y])=>[w*.55,y*s*1.015,zz]),points.map(([zz,y])=>[w,y*s,zz])],{shell:true});
+  // Prow blades above and below the bow.
+  fin(1,[[4.25,.25],[3.95,.66],[3.05,.72],[2.55,.36]],.075,hull);fin(-1,[[4.20,.22],[3.90,.60],[3.10,.64],[2.70,.34]],.075,hull);
+  for(const s of [1,-1])k.block(tan,[0,s*.70,3.45],[.09,.05,.66]);
+  // Observation tower, with its pod raised far above the stern.
+  fin(1,[[-1.35,.48],[-1.95,1.20],[-2.65,1.22],[-3.15,.52]],.13,pale);for(const s of [1,-1])k.machinery(blocks,[s*.13,.90,-2.25],[0,1,0],[0,0,-s],[.42,.66],{cell:.08,high:.05});
+  const top=pod(ease([[-1.42,.05,.05,.05],[-1.60,.27,.13,.11],[-2.10,.38,.19,.15],[-2.75,.34,.17,.14],[-3.10,.16,.09,.08]],4),.9);
+  k.at({p:[0,1.30,0]},()=>{
+    k.loft(hull,top.rings(36),{shell:true,smooth:true});for(const i of range(10))for(const [a,b] of [[-3.0,-2.45],[-2.42,-1.90]])k.skinPlate(rand()<.2?tan:paint(),top.skin,[i*PI/5+.02,(i+1)*PI/5-.02],[a,b],.014,{nu:3,nv:3});
+    for(const i of range(26)){const a=.12+i*(PI-.24)/25;for(const zz of [-1.62,-1.72]){const p=top.skin(a,zz);k.block(lamp,[p[0]*1.03,p[1]*1.03,p[2]+.01],[.016,.022,.022]);}}
+    k.tube(steel,[0,.17,-2.4],[0,.52,-2.48],.016,.007,8);k.tube(steel,[.10,.16,-2.6],[.10,.36,-2.66],.010,.005,6);
+  });
+  // Ventral keel, stern fins and hangar mouths.
+  fin(-1,[[-1.4,.46],[-2.0,.98],[-3.1,1.02],[-3.6,.50]],.10,hull);k.block(tan,[0,-1.01,-2.55],[.13,.07,.90]);
+  for(const s of [1,-1]){
+    k.loft(hull,[[[s*.52,.10,-2.3],[s*.52,-.10,-2.3],[s*.52,-.10,-4.0],[s*.52,.10,-4.0]],[[s*1.10,.05,-3.0],[s*1.10,-.05,-3.0],[s*1.10,-.05,-4.15],[s*1.10,.05,-4.15]]],{shell:true});k.block(tan,[s*1.11,0,-3.6],[.06,.15,1.0]);k.machinery(blocks,[s*.84,.075,-3.35],[1,0,0],[0,0,1],[.36,.7],{cell:.08,high:.05});
+    k.block(dark,[s*.575,-.02,-.35],[.08,.16,1.0]);k.block(lamp,[s*.618,.02,-.35],[.010,.014,.84]);k.block(tan,[s*.585,.09,-.35],[.09,.035,1.08]);k.block(tan,[s*.585,-.13,-.35],[.09,.035,1.08]);
+    for(const i of range(5)){const zz=2.35-i*.72,p=new T.Vector3(...h.skin(s>0?.95:PI-.95,zz)).multiply(new T.Vector3(1.04,1.04,1));k.ball(gear,p,.060,{n:14});k.tube(steel,p,[p.x+s*.13,p.y+.07,p.z+.15],.014,.010,6);}
   }
-  engine(g,m,0,.20,-4.25,.266,1.00);
-  const belly=[[-3.48,.48,.22,-.22],[-2.58,.54,.46,-.29],[-1.84,.48,.37,-.32],[-.92,.39,.30,-.40],[-.10,.35,.28,-.39],[.70,.43,.22,-.30],[1.73,.64,.13,-.32],[2.52,.55,.13,-.23],[3.67,.22,.08,-.11],[4.19,.05,.028,-.13]];
-  const keel=refine(belly,5);
-  hull(g,m.gray,keel,38);patches(g,keel,[m.gray,m.base,shellPlates[1]],-3.33,3.86,19,13,17);
-  for(const a of [3.8,4.48,4.88,5.50])tracer(g,keel,m.edge,-3.22,3.64,a,.013,25);
-  for(const z of [-2.52,-1.88,-1.2,-.63,.04,.66])serviceBay(g,keel,m,z,Math.PI*1.51,.28);
-  // Slanted dorsal observation structure, stacked decks, inset wraparound bridge.
-  const tower=[[-2.88,.37,.35,.42],[-2.60,.40,.49,.50],[-2.36,.34,.69,.57],[-1.97,.29,.64,.51],[-1.68,.21,.42,.40],[-1.53,.09,.17,.28]];
-  hull(g,m.pale,refine(tower,4),30);patches(g,tower,[m.gray,m.base,m.pale],-2.78,-1.62,10,12,998);
-  const top=box(g,m.gray,0,1.23,-2.48,.53,.14,.76);top.rotation.x=-.12;
-  box(g,m.gold,0,1.30,-2.44,.47,.067,.58);
-  box(g,m.dark,0,1.22,-2.08,.43,.065,.037);
-  for(let i=0;i<6;i++)box(g,m.window,-.173+i*.067,1.225,-2.055,.044,.018,.012);
-  rod(g,m.ash,[0,1.30,-2.64],[0,1.63,-2.83],.018);
-  for(let j=0;j<15;j++){
-    const z=-1.48+j*.294,y=coord(p,z,Math.PI/2,.05)[1];
-    box(g,j%4===0?m.gold:m.pale,0,y,z,.16,.046,.146);
-    box(g,m.dark,.26,y-.035,z,.088,.042,.199);
-  }
-  return pack(g);
+  k.block(dark,[0,0,-4.12],[.86,.80,.10]);k.faceMachinery(blocks,[0,0,-4.17],[.8,.74],{aft:true,cell:.09,high:.09});
+  for(const [x,y,r] of [[-.27,.23,.20],[.27,.23,.20],[-.27,-.24,.20],[.27,-.24,.20]]){k.lathe(pale,[[r*1.05,-4.42],[r*1.18,-4.30],[r*1.10,-4.0]],[x,y,0],[0,0,1],28);k.nozzle({shell:burnt,inner:burnt,glow},[x,y,-4.20],r,.40,{n:28});}
+  k.nozzle({shell:gear,inner:burnt,glow},[0,0,-4.16],.09,.24,{n:18});
+  return k.finish([{p:[0,0,-5.0],color:0x84c2ff,power:2.4,reach:2}]);
 }
 
 export const ships={
   'tantive-iv':{
     id:'tantive-iv',serial:'015',name:'Tantive IV',rowLabel:'Tantive IV',short:'TANTIVE IV',type:'Corveta',length:'126,68 m',
     context:['Origem','Alderaan'],summary:'A corveta de Leia levou os planos da Estrela da Morte de Scarif ao início de Uma Nova Esperança.',
-    official:'https://www.starwars.com/databank/tantive-iv',home:[10,7.2,13],target:[0,0,.02],build:buildTantive,
+    official:'https://www.starwars.com/databank/tantive-iv',home:[-10.4,5.6,12.4],target:[0,0,.02],build:buildTantive,
     poster:'<g fill="#9b978e" stroke="#e3ddc9" stroke-width="2"><path d="M94 151h76v18h148v-20h52l19 15v32l-19 15h-52v-20H170v18H94l-26-13v-31z"/><path fill="#865348" d="M324 161h59v7h-59zM324 191h59v7h-59z"/><path fill="#2c3236" d="M74 168h69v8H74zM74 183h69v8H74zM74 198h69v7H74z"/></g>',
     story:['A corveta de Alderaan',[
       ['01 / Função','Missões públicas e secretas','Bail Organa e Leia usaram a nave em missões diplomáticas do Senado e em operações da Aliança Rebelde.'],
@@ -377,15 +142,15 @@ export const ships={
       ['03 / Legado','De volta à frota','Leia recuperou a nave anos mais tarde. O Databank registra a sua destruição na batalha de Exegol.'],
     ]],
     points:[
-      {id:'tantive-ponte',title:'Ponte transversal',anchor:[.92,.37,3.79],offset:[3,3.1,5],body:'A proa alarga para os lados. No modelo, as janelas seguem a borda dianteira dessa travessa.'},
-      {id:'tantive-corredor',title:'Seção central',anchor:[.40,.24,1.30],offset:[4,2.8,3.8],body:'O casco estreito conecta a ponte ao bloco de propulsão. As bandas e juntas interrompem o perfil cilíndrico.'},
-      {id:'tantive-motores',title:'Banco de motores',anchor:[.86,.58,-4.42],offset:[3,2.1,-5.2],body:'Onze bocais individuais formam o bloco de propulsão. O modelo preserva as três fileiras e as braçadeiras entre os motores.'},
+      {id:'tantive-ponte',title:'Ponte transversal',anchor:[-.82,.36,3.95],offset:[-2.8,2.4,4.6],body:'A proa alarga para os lados. No modelo, as janelas seguem a borda dianteira dessa travessa.'},
+      {id:'tantive-corredor',title:'Seção central',anchor:[-.36,.22,1.55],offset:[-3.8,2.2,3],body:'O casco estreito conecta a ponte ao bloco de propulsão. As bandas e juntas interrompem o perfil cilíndrico.'},
+      {id:'tantive-motores',title:'Banco de motores',anchor:[-.98,.54,-4.40],offset:[-2.8,1.8,-5],body:'Onze bocais individuais formam o bloco de propulsão. O modelo preserva as três fileiras e as braçadeiras entre os motores.'},
     ],
   },
   'home-one':{
     id:'home-one',serial:'016',name:'Home One',rowLabel:'Home One',short:'HOME ONE',type:'Cruzador Mon Calamari',length:'1.200 m',
     context:['Origem','Mon Cala'],summary:'Nave de exploração convertida em capitânia, a bordo da qual Ackbar liderou a frota rebelde em Endor.',
-    official:'https://www.starwars.com/databank/home-one',home:[11,7.2,12.4],target:[0,0,.01],build:buildHome,
+    official:'https://www.starwars.com/databank/home-one',home:[-11,6,11.6],target:[0,0,.01],build:buildHome,
     poster:'<g stroke="#d6c5ad" stroke-width="2"><path fill="#7a7367" d="M66 183c25-43 83-49 132-48 78 1 125 10 178 30l26 15-27 17c-64 23-119 27-177 24-43-1-103-3-132-38z"/><g fill="#968370"><ellipse cx="163" cy="158" rx="29" ry="15"/><ellipse cx="204" cy="151" rx="26" ry="14"/><ellipse cx="240" cy="164" rx="26" ry="11"/><ellipse cx="160" cy="205" rx="36" ry="15"/><ellipse cx="261" cy="202" rx="38" ry="13"/></g></g>',
     story:['De exploração a capitânia',[
       ['01 / Origem','Uma nave civil','O cruzador Mon Calamari foi construído para exploração civil e depois adaptado para a frota rebelde.'],
@@ -393,15 +158,15 @@ export const ships={
       ['03 / Legado','A Nova República','Depois da guerra, a nave passou a servir como capitânia da frota da Nova República.'],
     ]],
     points:[
-      {id:'home-dorso',title:'Volumes dorsais',anchor:[.10,.98,-1.14],offset:[2.9,4.0,3.4],body:'Volumes de alturas diferentes quebram a linha do dorso. De cima, seus contornos acompanham a curvatura do casco.'},
-      {id:'home-placas',title:'Blindagem do casco',anchor:[1.58,.33,-1.60],offset:[4.8,2.6,3.0],body:'A nave recebeu blindagem reforçada na adaptação militar. No modelo, placas irregulares acompanham o casco arredondado.'},
-      {id:'home-popa',title:'Propulsão traseira',anchor:[.62,.12,-4.11],offset:[2.5,2.3,-4.9],body:'A popa abre espaço para vários bocais agrupados. Observe como eles se encaixam nos volumes arredondados.'},
+      {id:'home-dorso',title:'Volumes dorsais',anchor:[-.10,1.08,-.35],offset:[-2.8,3.4,3.4],body:'Volumes de alturas diferentes quebram a linha do dorso. De cima, seus contornos acompanham a curvatura do casco.'},
+      {id:'home-placas',title:'Blindagem do casco',anchor:[-1.36,.40,-1.75],offset:[-4.4,2,2.6],body:'A nave recebeu blindagem reforçada na adaptação militar. No modelo, placas irregulares acompanham o casco arredondado.'},
+      {id:'home-popa',title:'Propulsão traseira',anchor:[-.30,.14,-4.56],offset:[-2.2,1.6,-4.9],body:'A popa abre espaço para vários bocais agrupados. Observe como eles se encaixam nos volumes arredondados.'},
     ],
   },
   'invisible-hand':{
     id:'invisible-hand',serial:'017',name:'Invisible Hand',rowLabel:'Invisible Hand',short:'INVISIBLE HAND',type:'Capitânia separatista',length:'Não informado',
     context:['Facção','Separatistas'],summary:'A capitânia de Grievous durante o ataque a Coruscant, onde Palpatine foi mantido prisioneiro.',
-    official:'https://www.starwars.com/databank/invisible-hand',home:[10.4,7.4,13],target:[0,0,.14],build:buildHand,
+    official:'https://www.starwars.com/databank/invisible-hand',home:[-11,5.2,12],target:[0,0,.14],build:buildHand,
     poster:'<g fill="#63646b" stroke="#acaaa8" stroke-width="2"><path d="M71 160l68-9 37 13 53 1 38-15 61 6 69 24-69 26-58 6-40-14h-56l-41 14-62-11z"/><path d="M134 161l-6-33 25-21 28 11 5 45" fill="#88838a"/><path d="M78 177l60-8 38 11 63 2 43-11 78 8" stroke="#b49653" stroke-width="5" fill="none"/></g>',
     story:['Uma capitânia sobre Coruscant',[
       ['01 / Função','Comando separatista','O general Grievous liderou da Invisible Hand o ataque separatista a Coruscant.'],
@@ -409,9 +174,9 @@ export const ships={
       ['03 / Curiosidade','Um pouso em duas partes','Com a nave se partindo, Anakin conseguiu pousar a seção dianteira em Coruscant.'],
     ]],
     points:[
-      {id:'hand-torre',title:'Torre de observação',anchor:[.15,1.39,-2.31],offset:[3.3,3.2,4.9],body:'A estrutura elevada interrompe o perfil baixo. O modelo diferencia o painel iluminado da moldura metálica.'},
-      {id:'hand-proa',title:'Proa afilada',anchor:[.65,.28,2.94],offset:[3.1,3.0,4.5],body:'A seção dianteira se estreita em direção ao nariz. Faixas ocres e placas cinza acompanham seu contorno.'},
-      {id:'hand-popa',title:'Núcleo de propulsão',anchor:[.56,.04,-4.34],offset:[2.9,2.4,-5.05],body:'Vistos pela traseira, os bocais têm anéis externos e ressaltos que os separam da fuselagem escura.'},
+      {id:'hand-torre',title:'Torre de observação',anchor:[0,1.38,-1.62],offset:[-2.8,1.4,4.4],body:'A estrutura elevada interrompe o perfil baixo. O modelo diferencia o painel iluminado da moldura metálica.'},
+      {id:'hand-proa',title:'Proa afilada',anchor:[-.36,.28,3.40],offset:[-3,2,4.2],body:'A seção dianteira se estreita em direção ao nariz. Faixas ocres e placas cinza acompanham seu contorno.'},
+      {id:'hand-popa',title:'Núcleo de propulsão',anchor:[-.27,.24,-4.62],offset:[-2.4,1.6,-5],body:'Vistos pela traseira, os bocais têm anéis externos e ressaltos que os separam da fuselagem escura.'},
     ],
   },
 };

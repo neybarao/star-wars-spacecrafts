@@ -1,7 +1,7 @@
 import { localizePoints, text } from './localization.js';
 import * as T from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { configureRenderer, lightShip } from './studio.js';
 import { buildFalcon, points as falconPoints } from './falcon-model.js';
 
 export async function mountFalcon(meta=null) {
@@ -63,72 +63,53 @@ export async function mountFalcon(meta=null) {
   initial();
   let renderer;
   try {
-    renderer=new T.WebGLRenderer({antialias:true,powerPreference:'high-performance',alpha:true,preserveDrawingBuffer:true});
+    renderer=new T.WebGLRenderer({antialias:true,powerPreference:'high-performance',alpha:true});
   } catch {
     status.textContent=text('WebGL 2 indisponível. Explore as partes na lista abaixo.','WebGL 2 is unavailable. Explore the parts in the list below.');
     return;
   }
   renderer.setPixelRatio(Math.min(devicePixelRatio,1.65));
-  renderer.outputColorSpace=T.SRGBColorSpace;
-  renderer.toneMapping=T.ACESFilmicToneMapping;
-  renderer.toneMappingExposure=1.07;
+  configureRenderer(renderer);
   renderer.domElement.tabIndex=0;
   renderer.domElement.setAttribute('aria-label',text('Visor 3D: ','3D viewer: ')+shipName+text('. Use as setas para girar.','. Use the arrow keys to rotate.'));
   stage.prepend(renderer.domElement);
   const camera=new T.PerspectiveCamera(34,1,.1,100);
   const scene=new T.Scene();
-  // Pre-filtered studio reflection for glass/metal, without a visible HDRI background.
-  const room=new RoomEnvironment(), pmrem=new T.PMREMGenerator(renderer);
-  const studio=pmrem.fromScene(room,.045);
-  scene.environment=studio.texture;scene.environmentIntensity=.33;
-  room.dispose();pmrem.dispose();
+  const mobile=matchMedia('(max-width: 720px)');
   const ship=buildModel();scene.add(ship);
-  scene.add(new T.HemisphereLight(0xbfd6f2,0x4e4844,1.28));
-  const key=new T.DirectionalLight(0xeaf3ff,2.50);key.position.set(3,8,5);scene.add(key);
-  const rim=new T.DirectionalLight(0xffe5cb,1.55);rim.position.set(-5,3,-5);scene.add(rim);
-  const fill=new T.DirectionalLight(0x8dbaff,.80);fill.position.set(2,-5,-3);scene.add(fill);
-  const engineLight=new T.PointLight(0x50aaff,13,4.2,2);engineLight.position.set(0,-.13,-3.81);scene.add(engineLight);
+  lightShip(renderer,scene,ship,{compact:mobile.matches||matchMedia('(pointer: coarse)').matches});
   const orbit=new OrbitControls(camera,renderer.domElement);
   orbit.enablePan=false;orbit.minDistance=meta?.id==='death-star'?5:4;orbit.maxDistance=34;
-  const homeView=new T.Vector3(...(meta?.home??[10,9,13])), homeTarget=new T.Vector3(...(meta?.target??[.18,0,.52]));
-  const mobile=matchMedia('(max-width: 720px)');
+  const homeView=new T.Vector3(...(meta?.home??[-9.4,7.8,13])), homeTarget=new T.Vector3(...(meta?.target??[0,0,.9]));
   const hero=stage.closest('.hero');
   const fullButton=controlsBar.querySelector('[data-view="fullscreen"]');
-  const box=new T.Box3().setFromObject(ship);
+  // Sampled hull vertices describe the silhouette better than box corners.
   const bounds=[];
-  if(meta?.id==='death-star'){
-    // A bounding cube overestimates the projection of a spherical station.
-    const center=box.getCenter(new T.Vector3()),radius=box.getSize(new T.Vector3()).x*.50;
-    for(let row=0;row<=14;row++)for(let col=0;col<24;col++){
-      bounds.push(new T.Vector3().setFromSphericalCoords(radius,Math.PI*row/14,Math.PI*2*col/24).add(center));
-    }
-  }else{
-    for(const x of [box.min.x,box.max.x])for(const y of [box.min.y,box.max.y])for(const z of [box.min.z,box.max.z])bounds.push(new T.Vector3(x,y,z));
-  }
+  ship.traverse(o=>{
+    if(!o.isMesh)return;
+    const p=o.geometry.attributes.position,step=Math.max(1,Math.floor(p.count/260));
+    for(let i=0;i<p.count;i+=step)bounds.push(new T.Vector3().fromBufferAttribute(p,i).applyMatrix4(o.matrixWorld));
+  });
   const fittingCamera=new T.PerspectiveCamera(34,1,.1,100);
-  const fit=(position,target)=>{
-    if(!meta?.build)return position;
-    const w=Math.max(1,stage.clientWidth),h=Math.max(1,stage.clientHeight);
-    const vector=position.clone().sub(target);
-    fittingCamera.aspect=w/h;
-    fittingCamera.setViewOffset(w,h,mobile.matches?0:-Math.round(w*.15),-Math.round(h*(mobile.matches?.043:.015)),w,h);
-    const center=new T.Vector3(),v=new T.Vector3();
-    for(let i=0;i<4;i++){
-      fittingCamera.position.copy(target).add(vector);fittingCamera.lookAt(target);
-      fittingCamera.updateMatrixWorld();
-      center.copy(target).project(fittingCamera);
-      let factor=1;
-      for(const point of bounds){
-        v.copy(point).project(fittingCamera);
-        factor=Math.max(factor,Math.abs(v.x-center.x)/(mobile.matches?.85:.61),Math.abs(v.y-center.y)/(mobile.matches?.62:.76));
-      }
-      if(factor<=1.02)break;
-      vector.multiplyScalar(Math.min(factor*1.01,1.45));
+  // Fill the free area of the stage from a given direction, whatever the ship.
+  const frame=(direction,target)=>{
+    const w=Math.max(1,stage.clientWidth),h=Math.max(1,stage.clientHeight),compact=mobile.matches;
+    const vector=direction.clone().setLength(20),centre=target.clone(),v=new T.Vector3(),slope=Math.tan(fittingCamera.fov*Math.PI/360);
+    const wide=compact?.90:.60,tall=compact?.56:.74;
+    fittingCamera.aspect=w/h;fittingCamera.updateProjectionMatrix();
+    for(let i=0;i<7;i++){
+      fittingCamera.position.copy(centre).add(vector);fittingCamera.lookAt(centre);fittingCamera.updateMatrixWorld();
+      const low=new T.Vector2(9,9),high=new T.Vector2(-9,-9);
+      for(const point of bounds){v.copy(point).project(fittingCamera);low.min(v);high.max(v);}
+      const distance=vector.length(),x=(low.x+high.x)/2,y=(low.y+high.y)/2;
+      centre.add(new T.Vector3(x*slope*distance*w/h,y*slope*distance,0).applyQuaternion(fittingCamera.quaternion));
+      vector.setLength(T.MathUtils.clamp(distance*Math.max((high.x-low.x)/2/wide,(high.y-low.y)/2/tall),9,33));
     }
-    return vector.clampLength(11,32).add(target);
+    return [centre.clone().add(vector),centre];
   };
-  const home=()=>fit(homeView.clone().sub(homeTarget).multiplyScalar(mobile.matches?Math.max(1.16,Math.min(1.55,.84/Math.max(.5,stage.clientWidth/stage.clientHeight))):.77).add(homeTarget),homeTarget);
-  camera.position.copy(home());orbit.target.copy(homeTarget);orbit.update();
+  const home=()=>frame(homeView.clone().sub(homeTarget),homeTarget);
+  const [homePosition,homeCentre]=home();
+  camera.position.copy(homePosition);orbit.target.copy(homeCentre);orbit.update();
   // Intercept before OrbitControls sees any wheel event without cancelling
   // the browser default: wheel and trackpad scroll must move the page.
   stage.addEventListener('wheel',e=>e.stopPropagation(),{capture:true,passive:true});
@@ -168,13 +149,10 @@ export async function mountFalcon(meta=null) {
     }
     if(action==='in')zoom(.83);
     if(action==='out')zoom(1.2);
-    if(action==='reset'){clear();move(home(),homeTarget.clone());}
+    if(action==='reset'){clear();move(...home());}
     if(action==='top'||action==='rear'){
       clear();
-      const target=homeTarget.clone();
-      const pos=action==='top'?new T.Vector3(.01,18,-.04):new T.Vector3(7,5,-14);
-      if(mobile.matches)pos.multiplyScalar(1.18);
-      move(fit(pos,target),target);
+      move(...frame(action==='top'?new T.Vector3(-.01,18,-.04):new T.Vector3(-7,5,-14),homeTarget));
     }
   });
   const keyListener=e=>{
@@ -192,7 +170,7 @@ export async function mountFalcon(meta=null) {
   const ray=new T.Raycaster(), dir=new T.Vector3(), projected=new T.Vector3();
   // Test visibility only against substantial hull pieces, not tiny detailing.
   const blockers=[];
-  ship.traverse(x=>{if(x.isMesh&&(x.userData.occluder||x.userData.occludesHotspots||['LatheGeometry','ExtrudeGeometry','SphereGeometry'].includes(x.geometry.type)))blockers.push(x);});
+  ship.traverse(x=>{if(x.isMesh&&x.userData.occluder)blockers.push(x);});
   scene.updateMatrixWorld(true);
   function layoutMarkers(){
     const w=stage.clientWidth,h=stage.clientHeight;
@@ -236,7 +214,7 @@ export async function mountFalcon(meta=null) {
     status.textContent=text('O visor perdeu a conexão gráfica. Você ainda pode explorar as partes pela lista.','The viewer lost its graphics connection. You can still explore the parts in the list.');
   });
   renderer.domElement.addEventListener('webglcontextrestored',()=>{
-    lost=false;stage.classList.add('has-3d');controlsBar.hidden=false;setInstructions();resize();schedule();
+    lost=false;renderer.shadowMap.needsUpdate=true;stage.classList.add('has-3d');controlsBar.hidden=false;setInstructions();resize();schedule();
   });
   function setInstructions(){status.textContent=text('Arraste para girar · Use + e − para zoom · Selecione um ponto para inspecionar','Drag to rotate · Use + or − to zoom · Select a marker to inspect');}
   fullButton.hidden=!document.fullscreenEnabled||typeof hero.requestFullscreen!=='function';

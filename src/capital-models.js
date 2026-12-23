@@ -1,459 +1,195 @@
 import * as T from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { Kit, machine, range, wedge } from './hull-kit.js';
 
-const TAU=Math.PI*2;
-const rand=(seed)=>()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
-let metalMap;
-function surfaceMap(){
-  if(typeof document==='undefined')return null;
-  if(metalMap)return metalMap;
-  const c=document.createElement('canvas'); c.width=c.height=512;
-  const g=c.getContext('2d'); if(!g)return null;
-  const n=rand(72);g.fillStyle='#e0dfdb';g.fillRect(0,0,512,512);
-  for(let i=0;i<280;i++){
-    const x=n()*512,y=n()*512,w=5+n()*66,h=2+n()*25;
-    g.fillStyle=i%5?'rgba(53,49,44,.055)':'rgba(248,247,240,.24)';
-    g.fillRect(x,y,w,h);
-    g.fillStyle='rgba(62,56,49,.075)';g.fillRect(x,y+h,w,.9);
-  }
-  for(let i=0;i<1500;i++){
-    g.strokeStyle=i%4?'rgba(41,36,27,.09)':'rgba(255,252,244,.16)';
-    const x=n()*512,y=n()*512;g.beginPath();g.moveTo(x,y);g.lineTo(x+1+n()*15,y+n()*.9);g.stroke();
-  }
-  const t=new T.CanvasTexture(c);t.colorSpace=T.SRGBColorSpace;t.anisotropy=4;
-  return metalMap=t;
-}
-function palette(base,trim,accent,engine){
-  const metal=(c,r=.80,m=.32)=>new T.MeshStandardMaterial({color:c,roughness:r,metalness:m,map:surfaceMap()});
-  const color=new T.Color(base);
-  return {
-    base:metal(base), trim:metal(trim,.71,.42), accent:metal(accent,.84,.22), recess:metal(0x1e282f,.88,.28),
-    pipe:metal(0x525b60,.68,.43), window:metal(0x283d4a,.36,.2),
-    blemish:metal(0x625e55,.88,.17),
-    plates:[.73,.84,.92,1.04,1.11,1.19].map(x=>metal(color.clone().multiplyScalar(x))),
-    light:new T.MeshStandardMaterial({color:engine,emissive:engine,emissiveIntensity:.95,roughness:.57}),
-    port:new T.MeshStandardMaterial({color:0x8ca1b0,emissive:0x526575,emissiveIntensity:.30,roughness:.74})
+const {sin,cos,PI}=Math;
+
+function navy(seed,colors=[0x8c9194,0x959a9d,0x7f8589]){
+  const k=new Kit({tile:1.05,seed}),metal=machine(k),rand=k.rand;
+  const [hull,pale,shade]=colors.map(c=>k.material(c,{skin:'capital',relief:.6}));
+  const city=k.material(0x6f757b,{skin:'capital',tile:.8}),trench=k.material(0x3b4046,{skin:'capital',tile:.8});
+  const lamp=k.material(0xffe9c0,{skin:null,glow:0xffd48a,glowPower:1.9});
+  const paint=()=>{const q=rand();return q<.26?shade:q<.62?hull:pale;};
+  const blocks=[city,city,shade,trench,hull];
+  // Sparse window lights are what make these hulls read as kilometres long.
+  const windows=(surface,[u0,u1],[v0,v1],count,size=.010)=>{
+    for(const _ of range(count)){const p=surface(u0+(u1-u0)*rand(),v0+(v1-v0)*rand());k.block(lamp,p,[size,size,size]);}
   };
-}
-function add(parent,g,m,x=0,y=0,z=0){
-  const o=new T.Mesh(g,m);o.position.set(x,y,z);parent.add(o);return o;
-}
-const box=(s,m,x,y,z,w,h,d)=>add(s,new T.BoxGeometry(w,h,d),m,x,y,z);
-const pipe=(s,m,x,y,z,rf,rr,d,n=20)=>{
-  const o=add(s,new T.CylinderGeometry(rf,rr,d,n),m,x,y,z);o.rotation.x=Math.PI/2;return o;
-};
-const ring=(s,m,x,y,z,r,t,n=24)=>add(s,new T.TorusGeometry(r,t,6,n),m,x,y,z);
-function geo(pos,index,uv){
-  const g=new T.BufferGeometry();
-  g.setAttribute('position',new T.Float32BufferAttribute(pos,3));
-  g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
-  if(index)g.setIndex(index);g.computeVertexNormals();return g;
-}
-function batch(ship){
-  const batches=new Map();
-  for(const o of [...ship.children]){
-    if(!o.isMesh||o.userData.occluder)continue;
-    o.updateMatrix();
-    const g=o.geometry.index?o.geometry.toNonIndexed():o.geometry.clone();
-    g.applyMatrix4(o.matrix);
-    if(!batches.has(o.material))batches.set(o.material,[]);
-    batches.get(o.material).push([o,g]);
-  }
-  for(const [m,items] of batches){
-    const g=mergeGeometries(items.map(x=>x[1]));
-    if(g){for(const [o] of items){ship.remove(o);o.geometry.dispose();}add(ship,g,m);}
-    for(const [,copy] of items)copy.dispose();
-  }
-  return ship;
-}
-// Every hull plan is an individually authored sectional loft. Shared methods
-// only supply plate seams, azimuthal engine rings and low-draw-call batching.
-function loft(s,m,sections){
-  const p=[],uv=[],idx=[];
-  for(const [z,w,y,top,bottom] of sections){
-    const profile=[[-w,y],[0,y+top],[w,y],[w*.985,y-.14],[0,y-bottom],[-w*.985,y-.14]];
-    profile.forEach(([x,v],j)=>{p.push(x,v,z);uv.push(j/5,(z+4.5)/9);});
-  }
-  const last=(sections.length-1)*6;
-  for(let i=0;i<last;i+=6)for(let j=0;j<6;j++){
-    const a=i+j,b=i+(j+1)%6;idx.push(a,a+6,b,b,a+6,b+6);
-  }
-  for(let j=1;j<5;j++){idx.push(0,j,j+1,last,last+j+1,last+j);}
-  const g=geo(p,idx,uv), flat=g.toNonIndexed();
-  g.dispose();flat.computeVertexNormals();
-  const hull=add(s,flat,m);hull.userData.occluder=true;return hull;
-}
-function planeAt(sections,z){
-  let i=0;while(i<sections.length-2&&sections[i+1][0]<z)i++;
-  const a=sections[i],b=sections[i+1],k=T.MathUtils.clamp((z-a[0])/(b[0]-a[0]),0,1);
-  return a.map((v,j)=>v+(b[j]-v)*k);
-}
-const deckY=(sections,x,z,side=1)=>{
-  const [,w,y,t,b]=planeAt(sections,z);
-  return side>0?y+t*Math.max(0,1-Math.abs(x)/w):y-b*Math.max(0,1-Math.abs(x)/w)-.11*Math.min(1,Math.abs(x)/w);
-};
-function plate(s,m,sec,x,z,w,l,side=1,depth=.009){
-  const coords=[[x-w/2,z-l/2],[x+w/2,z-l/2],[x+w/2,z+l/2],[x-w/2,z+l/2]];
-  const positions=coords.flatMap(([xx,zz])=>[xx,deckY(sec,xx,zz,side)+side*depth,zz]);
-  add(s,geo(positions,side>0?[0,2,1,0,3,2]:[0,1,2,0,2,3],[0,0,1,0,1,1,0,1]),m);
-}
-function skin(s,m,sec,seed,step=.22,skip=()=>false){
-  const n=rand(seed);
-  const [,rear]=sec[0];
-  for(const side of [-1,1]){
-    for(let z=sec[0][0]+.20;z<sec.at(-1)[0]-.16;z+=step){
-      const wide=Math.min(planeAt(sec,z-step*.49)[1],planeAt(sec,z+step*.49)[1]);
-      const pitch=wide>2.2?.235:wide>1.1?.156:.105;
-      for(let x=-wide+pitch;x<wide-pitch*.62;x+=pitch){
-        const j=x+(n()-.5)*pitch*.27;
-        if(skip(j,z,side))continue;
-        plate(s,m.plates[Math.floor(n()*m.plates.length)],sec,j,z,pitch*(.79+n()*.13),step*(.83+n()*.12),side);
-        if(n()<.10){
-          plate(s,n()>.25?m.pipe:m.blemish,sec,j,z+step*.17,pitch*.32,step*.12,side,.017);
-        }
-      }
+  // Terrace that follows the dagger plan, with a chamfered edge and equipment.
+  const terrace=([z0,w0],[z1,w1],y0,y1,material=hull)=>{
+    k.slab(material,[[-w0,z0],[w0,z0],[w1,z1+.18],[w1-.10,z1],[-w1+.10,z1],[-w1,z1+.18]],y0,y1,{bevel:.045,shell:true,tint:0});
+    for(const s of [1,-1]){
+      const wall=(u,v)=>[s*(w0+(w1-w0)*u+.004),y0+(y1-y0)*v,z0+(z1+.18-z0)*u];windows(wall,[.04,.98],[.25,.75],34);
+      for(const i of range(64)){const p=wall(.02+i*.0152,.12+rand()*.62);k.block(blocks[i%5],p,[.025+rand()*.03,(y1-y0)*(.06+rand()*.24),.018+rand()*.05]);}
     }
-  }
-  for(let z=sec[0][0]+.095;z<sec.at(-1)[0]-.16;z+=.115){
-    const [,w,y]=planeAt(sec,z);
-    const ratio=1-w/rear;
-    for(const sign of [-1,1]){
-      const node=box(s,n()<.18?m.trim:m.recess,sign*(w-.01),y-.055,z,.042,.085+.07*n(),.043+.041*n());
-      node.rotation.y=sign*(.21+.1*ratio);
-      if(n()<.10)box(s,m.port,sign*(w+.014),y-.04,z,.01,.011,.028);
-    }
-  }
+  };
+  return {k,rand,hull,pale,shade,city,trench,lamp,paint,blocks,windows,terrace,...metal};
 }
-// Face-aligned bevels: dark seams separate plates without forcing a high-contrast texture.
-function fittedSlab(s,m,sec,x,z,w,l,h,side=1){
-  const positions=[],uv=[],n=8;
-  const outline=[[-.50,-.42],[-.40,-.50],[.40,-.50],[.50,-.42],[.50,.42],[.40,.50],[-.40,.50],[-.50,.42]];
-  for(let tier=0;tier<3;tier++){
-    const f=tier===2?.91:1;
-    for(let j=0;j<n;j++){
-      const [u,v]=outline[j],xx=x+u*w*f,zz=z+v*l*f;
-      positions.push(xx,deckY(sec,xx,zz,side)+side*(tier===0?.014:tier===1?h*.73:h),zz);
-      uv.push(u+.5,v+.5);
-    }
+const plated=(y,surface,s,up,cols,rows,range_)=>{y.k.tiles(surface(s),[.01,.985],range_,cols,rows,()=>y.rand()<.16?null:y.paint(),.005,{gap:.006,flip:up?s>0:s<0});};
+// Edge trench: recessed wall, dense equipment and a line of lights.
+function trenchLine(y,hull,z0,z1,count){
+  const {k,rand,blocks}=y;
+  for(const s of [1,-1])for(const i of range(count)){
+    const z=z0+(z1-z0)*(i+.5)/count,w=hull.at(z)[1],lean=Math.atan2(hull.at(z-.05)[1]-hull.at(z+.05)[1],.1);
+    k.block(blocks[i%5],[s*(w-.01),(rand()-.5)*.03,z],[.05+rand()*.04,.05+rand()*.06,Math.abs(z1-z0)/count*(.5+rand()*.4)],{r:[0,-s*lean,0]});
   }
-  const idx=[];
-  for(let t=0;t<2;t++)for(let j=0;j<n;j++){
-    const a=t*n+j,b=t*n+(j+1)%n;
-    idx.push(a,a+n,b,b,a+n,b+n);
-  }
-  for(let j=1;j<n-1;j++)idx.push(2*n,2*n+j+1,2*n+j);
-  if(side<0)for(let i=0;i<idx.length;i+=3)[idx[i+1],idx[i+2]]=[idx[i+2],idx[i+1]];
-  const raw=geo(positions,idx,uv),flat=raw.toNonIndexed();raw.dispose();flat.computeVertexNormals();
-  return add(s,flat,m);
-}
-function serviceRun(s,m,sec,z0,z1,ratio,side,seed){
-  const n=rand(seed);
-  for(let z=z0;z<z1;z+=.207){
-    const w=Math.min(planeAt(sec,z-.11)[1],planeAt(sec,z+.11)[1]);
-    for(const sign of [-1,1]){
-      const x=sign*w*ratio,y=deckY(sec,x,z,side);
-      const bw=Math.min(.26,w*.26),len=.12+n()*.038;
-      fittedSlab(s,m.recess,sec,x,z,bw*1.10,len*1.17,.032,side);
-      fittedSlab(s,m.plates[Math.floor(n()*6)],sec,x+sign*bw*.14,z,bw*.66,len,.046,side);
-      for(let j=0;j<3;j++){
-        const v=z+(j-1)*.035,xx=x-sign*bw*.36;
-        box(s,j===2?m.trim:m.pipe,xx,deckY(sec,xx,v,side)+side*.049,v,bw*.23,.022,.017);
-      }
-      if(n()<.37)box(s,m.trim,x,y+side*.064,z-len*.24,bw*.21,.026,.045);
-    }
-  }
-}
-function engine(s,m,x,y,z,r){
-  pipe(s,m.pipe,x,y,z-.035,r*.89,r*1.15,.28);
-  pipe(s,m.recess,x,y,z-.187,.97*r,.93*r,.084);
-  ring(s,m.trim,x,y,z-.231,.92*r,r*.069);
-  ring(s,m.pipe,x,y,z-.24,.71*r,r*.04);
-  pipe(s,m.light,x,y,z-.224,.61*r,.61*r,.04,28);
-  for(let i=0;i<16;i++){
-    const a=i*TAU/16;
-    const xx=x+Math.cos(a)*r,yy=y+Math.sin(a)*r;
-    const rib=box(s,m.pipe,xx,yy,z-.10,r*.17,r*.11,.19);rib.rotation.z=a;
-    const vane=box(s,i%4===0?m.trim:m.recess,x+Math.cos(a)*r*.732,y+Math.sin(a)*r*.732,z-.246,r*.23,r*.045,.044);vane.rotation.z=a;
-    if(i%4===0)pipe(s,m.trim,xx,yy,z-.195,r*.056,r*.056,.029,8);
-  }
-}
-function city(s,m,pieces,seed){
-  const n=rand(seed);
-  for(const [x,z,w,l,h,ridge] of pieces){
-    box(s,m.recess,x,ridge+h*.35,z,w*1.018,h*.71,l*1.015);
-    box(s,m.base,x,ridge+h*.60,z,w,h*.8,l);
-    box(s,m.trim,x,ridge+h*.99,z,w*.97,.035,l*.96);
-    for(let j=z-l*.43;j<z+l*.45;j+=.095){
-      for(const sign of [-1,1]){
-        box(s,n()>.53?m.trim:m.pipe,x+sign*w*.492,ridge+h*.63,j,.027,.034+.025*n(),.035+.024*n());
-        if(n()>.82)box(s,m.port,x+sign*w*.51,ridge+h*.71,j,.006,.009,.018);
-      }
-      if(n()<.59){
-        const xx=x+(n()-.5)*w*.68;
-        box(s,n()>.25?m.plates[Math.floor(n()*m.plates.length)]:m.recess,xx,ridge+h+.025,j,.049+n()*.13,.028+n()*.066,.048+n()*.13);
-      }
-    }
-  }
-}
-function crown(s,m,x,y,z,w=1.1){
-  box(s,m.recess,x,y,z,w*.26,.40,.30);
-  box(s,m.base,x,y+.18,z-.04,w*.48,.15,.33);
-  box(s,m.base,x,y+.31,z+.025,w,.165,.275);
-  box(s,m.window,x,y+.34,z+.17,w*.76,.049,.017);
-  for(let i=0;i<9;i++)box(s,m.trim,x+(i-4)*w*.076,y+.34,z+.181,.013,.054,.008);
-  for(const sign of [-1,1]){
-    const xx=x+sign*w*.35;
-    box(s,m.pipe,xx,y+.426,z-.035,.105,.072,.111);
-    const dome=add(s,new T.IcosahedronGeometry(.104,1),m.trim,xx,y+.51,z-.035);
-    dome.userData.occluder=true;
-  }
-}
-function hangar(s,m,x,y,z,w,l){
-  box(s,m.recess,x,y+.049,z,w,.063,l);
-  box(s,m.pipe,x,y+.036,z,w*.75,.025,l*.77);
-  for(const j of [-1,1]){
-    // Raised outer lip, intermediate sill and recessed interior framing.
-    box(s,m.trim,x+j*w*.514,y-.038,z,.090,.115,l*1.035);
-    box(s,m.pipe,x+j*w*.458,y-.005,z,.039,.094,l*.93);
-    box(s,m.recess,x+j*w*.413,y+.019,z,.023,.096,l*.80);
-    box(s,m.trim,x,y-.043,z+j*l*.516,w,.107,.056);
-    box(s,m.pipe,x,y-.008,z+j*l*.467,w*.86,.109,.042);
-    for(let a=-l*.43;a<l*.45;a+=.102){
-      box(s,m.trim,x+j*w*.437,y-.006,z+a,.069,.083,.035);
-      box(s,m.port,x+j*w*.398,y-.012,z+a,.031,.013,.022);
-    }
-    for(let a=0;a<5;a++)box(s,m.plates[3],x+j*(.06+a*.071)*w,y+.024,z,.013,.013,l*.69);
-  }
+  y.windows((u,z)=>{const w=hull.at(z)[1];return [(rand()<.5?-1:1)*(w+.018),(u-.5)*.07,z];},[0,1],[z1,z0],150,.009);
 }
 
 function imperial(){
-  const s=new T.Group(),m=palette(0x939b9d,0xb0b8b5,0x717a7d,0x80b6e8);
-  const sec=[[-4.02,2.64,0,.50,.50],[-3.63,2.71,0,.58,.48],[-2.88,2.47,0,.60,.43],[-1.43,1.96,0,.51,.39],[1.14,1.13,0,.39,.24],[4.23,.035,0,.059,.07]];
-  loft(s,m.base,sec);skin(s,m,sec,985,.205,(x,z,side)=>side<0&&Math.abs(x)<.50&&z>-.36&&z<1.22);
-  city(s,m,[[0,-2.06,2.91,2.70,.175,.38],[0,-2.34,2.47,2.24,.19,.55],[0,-2.57,1.98,1.90,.21,.74],[0,-2.66,1.46,1.54,.23,.92],[0,-2.87,.88,.94,.153,1.14]],104);
-  crown(s,m,0,1.39,-2.94,1.34);
-  for(const x of [-2.34,-1.23,0,1.23,2.34]){
-    engine(s,m,x,Math.abs(x)>2?-.08:.04,-4.01,Math.abs(x)<1.3?.42:.218);
+  const y=navy(131),{k,rand,hull,pale,shade,city,trench,lamp,blocks,windows,terrace,steel,dark,burnt}=y;
+  const glow=k.material(0xe3f3ff,{skin:null,glow:0x8cc6ff,glowPower:3});
+  const h=wedge([[4.55,.015,.01,.03,.03,.012],[4.2,.13,.02,.075,.07,.030],[1.5,1.12,.10,.33,.29,.040],[-1.5,2.16,.20,.60,.50,.050],[-3.90,2.86,.30,.80,.64,.055]]);
+  k.loft(shade,h.rings,{shell:true});
+  for(const s of [1,-1]){plated(y,h.flank,s,true,15,46,[-3.85,4.3]);plated(y,h.belly,s,false,11,34,[-3.85,4.3]);
+    windows((u,z)=>h.flank(s)(u,z).map((v,j)=>j===1?v+.008:v),[.05,.95],[-3.8,3.4],120);}
+  trenchLine(y,h,3.9,-3.85,60);
+  // Superstructure: long, narrow terraces, not a pyramid.
+  terrace([1.35,.16],[-3.62,1.42],.30,.94,hull);terrace([.35,.22],[-3.56,1.12],.90,1.12,pale);terrace([-.72,.26],[-3.50,.84],1.10,1.30,hull);terrace([-1.72,.30],[-3.40,.60],1.28,1.47,pale);
+  for(const [z,w,l,level] of [[-2.4,.72,1.7,.945],[-2.5,.18,1.3,1.125]])for(const s of [1,-1])k.deckMachinery(blocks,[s*(level<1?1.18:.92),level,z],[w*.35,l],{cell:.09,high:.09,low:.015});
+  k.deckMachinery(blocks,[0,1.12,-.28],[.34,.8],{cell:.08,high:.08});k.deckMachinery(blocks,[0,.94,.65],[.24,.9],{cell:.07,high:.07});
+  // Heavy turrets along both flanks of the superstructure.
+  for(const s of [1,-1])for(const i of range(4)){
+    const z=-1.95-i*.42,x=s*(1.36+i*.115),base=h.flank(s)((Math.abs(x)-h.at(z)[2])/(h.at(z)[1]-h.at(z)[2]),z)[1];
+    k.lathe(city,[[.13,base-.03],[.13,base+.07],[.10,base+.11],[0,base+.12]],[x,0,z],[0,1,0],16);for(const d of [-.03,.03])k.tube(steel,[x,base+.09,z+d],[x+s*.24,base+.12,z+d],.011,.008,6);
   }
-  hangar(s,m,0,-.455,.33,1.04,1.67);
-  serviceRun(s,m,sec,-2.89,2.67,.73,1,891);
-  serviceRun(s,m,sec,-3.04,1.78,.67,-1,624);
-  for(const q of [-1,1]){
-    for(let z=-2.98;z<-.43;z+=.323){
-      const w=planeAt(sec,z)[1],x=q*w*.56;
-      fittedSlab(s,m.base,sec,x,z,.27,.20,.062);fittedSlab(s,m.trim,sec,x+q*.044,z,.16,.123,.078);
-      const y=deckY(sec,x,z)+.085;
-      for(let i=0;i<4;i++)box(s,m.recess,x+(i-1.5)*.027,y,z-.04,.014,.012,.055);
-    }
+  // Command tower: tapered neck, broad bridge and two deflector domes.
+  k.loft(hull,[[[-.44,1.44,-2.30],[.44,1.44,-2.30],[.50,1.44,-3.36],[-.50,1.44,-3.36]],[[-.24,1.98,-2.62],[.24,1.98,-2.62],[.28,1.98,-3.20],[-.28,1.98,-3.20]]],{shell:true});
+  k.faceMachinery(blocks,[0,1.72,-2.45],[.34,.36],{cell:.06,high:.05});for(const s of [1,-1])k.machinery(blocks,[s*.37,1.70,-2.90],[0,1,0],[0,0,-s],[.36,.55],{cell:.07,high:.06});
+  k.slab(pale,[[-.42,-2.42],[.42,-2.42],[.84,-2.72],[.84,-3.05],[.50,-3.24],[-.50,-3.24],[-.84,-3.05],[-.84,-2.72]],1.96,2.21,{bevel:.05,shell:true,tint:0});
+  k.slab(hull,[[-.34,-2.50],[.34,-2.50],[.60,-2.74],[.60,-3.02],[-.60,-3.02],[-.60,-2.74]],2.20,2.27,{bevel:.03});
+  windows((u,v)=>[-.40+.80*u,2.05+.08*v,-2.415],[0,1],[0,1],46,.013);k.block(lamp,[0,2.10,-2.424],[.42,.016,.008]);
+  for(const s of [1,-1]){
+    windows((u,v)=>[s*(.42+.42*u),2.05+.08*v,-2.415-.30*u],[0,1],[0,1],26,.012);
+    k.tube(city,[s*.56,2.24,-2.92],[s*.56,2.34,-2.92],.085,.060,14);k.ball(pale,[s*.56,2.45,-2.92],.155,{n:24});
+    for(const i of range(6)){const a=i*PI/6;k.add(new T.TorusGeometry(.157,.006,5,28),shade,{matrix:new T.Matrix4().makeRotationY(a).setPosition(s*.56,2.45,-2.92)});}
   }
-  for(const q of [-1,1])for(let i=0;i<11;i++){
-    const z=-2.75+i*.197,w=planeAt(sec,z)[1];
-    const x=q*(w-.42);
-    box(s,m.pipe,x,deckY(sec,x,z)+.032,z,.16,.064,.082);
-    box(s,m.trim,x,deckY(sec,x,z)+.066,z,.085,.026,.067);
-  }
-  return batch(s);
+  k.block(city,[0,2.33,-2.92],[.12,.12,.16]);k.tube(steel,[0,2.36,-2.92],[0,2.62,-2.96],.012,.006,6);for(const x of [-.05,.05])k.block(steel,[x,2.52,-2.95],[.025,.13,.03]);
+  // Stern wall, three main engines and four auxiliaries.
+  k.loft(trench,[h.ring([-3.90,2.80,.30,.77,.61,.06]),h.ring([-4.02,2.62,.30,.70,.55,.06])],{shell:true});
+  k.faceMachinery(blocks,[0,.04,-4.02],[4.0,.48],{aft:true,cell:.13,high:.11,low:.02});
+  for(const x of [-1,0,1]){k.nozzle({shell:burnt,inner:burnt,glow},[x*.98,x?0:.10,-3.98],.33,.42,{n:32});k.ring(steel,[x*.98,x?0:.10,-4.10],[0,0,1],.345,.020,32);}
+  for(const [x,v] of [[-.48,-.20],[.48,-.20],[-1.55,.04],[1.55,.04]])k.nozzle({shell:city,inner:burnt,glow},[x,v,-3.98],.135,.26,{n:20});
+  // Main hangar and forward bay, cut as framed recesses in the keel.
+  k.block(dark,[0,-.36,.10],[.86,.10,1.06]);k.block(lamp,[0,-.420,.10],[.70,.012,.03]);
+  for(const s of [1,-1]){k.block(pale,[s*.45,-.40,.10],[.07,.12,1.14]);k.block(pale,[0,-.40,.10+s*.55],[.96,.12,.07]);windows((u,v)=>[s*(.30+.09*u),-.418,-.35+.9*v],[0,1],[0,1],16,.014);}
+  k.block(dark,[0,-.29,1.42],[.34,.10,.44]);k.lathe(city,[[0,-.98],[.20,-.93],[.34,-.76],[.36,-.52]],[0,0,-1.75],[0,1,0],26);
+  return k.finish([{p:[0,.05,-4.75],color:0x90c8ff,power:3.2,reach:2.6}]);
 }
+
 function executor(){
-  const s=new T.Group(),m=palette(0x6c7784,0x89969f,0x616b73,0xd87b65);
-  const sec=[[-4.32,1.42,0,.31,.48],[-4.12,1.75,0,.34,.49],[-3.30,2.53,0,.34,.45],[-2.23,2.13,0,.31,.39],[.54,1.17,0,.25,.27],[4.43,.021,0,.035,.045]];
-  loft(s,m.base,sec);skin(s,m,sec,30,.154);
-  const n=rand(650);
-  city(s,m,[[0,-2.1,1.56,3.29,.18,.28],[0,-2.2,1.22,2.71,.16,.44],[0,-2.59,.83,1.54,.153,.63],[0,-2.97,.54,.54,.14,.78]],84);
-  // A continuous engineering avenue with deliberate lanes, stepped blocks
-  // and narrow shadow gaps instead of random speckle scattered across the shell.
-  const blueGrey=[m.base,m.pipe,m.plates[1],m.plates[3],m.plates[4],m.trim];
-  for(let z=-3.71;z<2.36;z+=.173){
-    const width=Math.min(1.72,planeAt(sec,z)[1]*1.38);
-    if(z>-.29)fittedSlab(s,m.recess,sec,0,z,Math.min(.124,width*.17),.167,.029);
-    for(const side of [-1,1]){
-      for(let row=0;row<3;row++){
-        const x=side*width*(.105+row*.138);
-        if(z>1.42&&row===2)continue;
-        const g=deckY(sec,x,z),h=.050+n()*(z<-.46?.105:.065),w=Math.min(.115+n()*.065,width*.128);
-        const l=.077+n()*.053;
-        box(s,m.recess,x,g+h*.31,z,w*1.06,h*.63,l*1.06);
-        box(s,blueGrey[Math.floor(n()*blueGrey.length)],x,g+h*.70,z,w,h*.69,l);
-        if(row<2&&Math.round(z/.173)%4===0){
-          box(s,m.trim,x+side*.013,g+h*1.13,z-.013,w*.61,h*.22,l*.74);
-          box(s,m.port,x+side*w*.51,g+h*.58,z-.019,.007,.009,.025);
-        }
-        if(row===0)box(s,m.pipe,x,deckY(sec,x,z,-1)-.080,z,.10+n()*.09,.092+n()*.074,.116);
-      }
+  const y=navy(142,[0x7d868f,0x868f97,0x707983]),{k,rand,hull,pale,shade,city,trench,lamp,blocks,windows,steel,dark,burnt}=y;
+  const glow=k.material(0xffd6c4,{skin:null,glow:0xff5a3c,glowPower:2.8});
+  // Far slimmer than a Star Destroyer, with a clipped, swept stern.
+  const h=wedge([[4.85,.012,.01,.018,.016,.008],[4.3,.13,.03,.05,.045,.018],[1.0,.92,.20,.17,.15,.026],[-1.8,1.52,.36,.25,.22,.030],[-3.0,1.60,.40,.27,.24,.032],[-3.9,1.02,.40,.25,.23,.032],[-4.45,.62,.34,.21,.19,.030]]);
+  k.loft(shade,h.rings,{shell:true});
+  for(const s of [1,-1]){plated(y,h.flank,s,true,11,54,[-4.4,4.5]);plated(y,h.belly,s,false,8,34,[-4.4,4.5]);
+    windows((u,z)=>h.flank(s)(u,z).map((v,j)=>j===1?v+.006:v),[.02,.95],[-4.2,3.8],190,.007);windows((u,z)=>h.belly(s)(u,z).map((v,j)=>j===1?v-.006:v),[.02,.95],[-4.2,3.8],60,.007);}
+  k.tiles(h.top,[.02,.98],[-4.4,4.4],2,26,y.paint,.006,{gap:.008,flip:true});k.tiles(h.under,[.02,.98],[-4.4,4.4],2,20,y.paint,.006,{gap:.008});
+  trenchLine(y,h,4.2,-4.4,84);
+  // The island: a dense, stepped city along the spine.
+  const wide=z=>z>2.6?0:z>-.6?.07+(2.6-z)*.128:z>-2.6?.48+(-.6-z)*.055:.59-(-2.6-z)*.20,rise=z=>.10+.36*Math.exp(-(((z+1.9)/1.7)**2));
+  for(let z=2.5;z>-3.95;z-=.16){
+    const w=wide(z),top=h.at(z)[3],r=rise(z);if(w<=.03)continue;
+    // Districts step inward and upward; every block has its own footprint.
+    for(const [reach,base,height,n] of [[1,0,.34,5],[.70,.30,.34,4],[.40,.58,.36,3]])for(const i of range(n)){
+      const x0=-w*reach+2*w*reach*i/n,bw=2*w*reach/n,high=r*height*(.62+rand()*.55);
+      k.block(rand()<.42?city:rand()<.5?hull:rand()<.5?pale:shade,[x0+bw*(.5+(rand()-.5)*.12),top+r*base*.88+high/2-.01,z+(rand()-.5)*.04],[bw*(.70+rand()*.28),high+.02,.09+rand()*.075]);
+    }
+    for(const s of [1,-1]){
+      k.deckMachinery(blocks,[s*w*.85,top+r*.27,z],[w*.28,.15],{cell:.036,high:.05+r*.14,low:.01,fill:.9});k.deckMachinery(blocks,[s*w*.52,top+r*.54,z],[w*.30,.14],{cell:.036,high:.04+r*.13,low:.01,fill:.9});
+      windows((u,v)=>[s*(w*1.004),top+r*.30*v,z-.08+.16*u],[0,1],[.1,.95],6,.007);windows((u,v)=>[s*(w*.715),top+r*(.30+.28*v),z-.08+.16*u],[0,1],[0,1],5,.007);
     }
   }
-  for(const z of [-3.76,-3.34,-2.85,-2.37,-1.87,-1.35,-.82,-.31]){
-    for(const side of [-1,1]){
-      const x=side*Math.min(.90,planeAt(sec,z)[1]*.66);
-      const y=deckY(sec,x,z)+.028;
-      box(s,m.pipe,x,y+.025,z,.16,.068,.24);
-      for(let i=0;i<5;i++)box(s,i%2?m.pipe:m.trim,x+side*.023,y+.064,z+(i-2)*.036,.105,.020,.015);
-    }
-  }
-  serviceRun(s,m,sec,-3.50,1.35,.75,-1,375);
-  crown(s,m,0,1.01,-3.02,.79);
-  // Thirteen red thrusters are laid across three engineering tiers.
-  [[5,.36,.12],[5,.33,-.20],[3,.32,-.49]].forEach(([count,gap,y],tier)=>{
-    for(let i=0;i<count;i++){
-      const x=(i-(count-1)*.5)*gap;
-      engine(s,m,x,y,-4.31+Math.abs(x)*.32,.138+(tier===1?.018:0));
-    }
-  });
-  return batch(s);
+  // Command tower at the aft end of the island.
+  const top=.27+rise(-2.5)*.9;
+  k.loft(hull,[[[-.17,top-.1,-2.28],[.17,top-.1,-2.28],[.20,top-.1,-2.78],[-.20,top-.1,-2.78]],[[-.10,top+.24,-2.42],[.10,top+.24,-2.42],[.12,top+.24,-2.72],[-.12,top+.24,-2.72]]],{shell:true});
+  k.slab(pale,[[-.17,-2.32],[.17,-2.32],[.34,-2.46],[.34,-2.60],[.20,-2.70],[-.20,-2.70],[-.34,-2.60],[-.34,-2.46]],top+.23,top+.34,{bevel:.022,shell:true,tint:0});k.block(lamp,[0,top+.29,-2.317],[.24,.009,.006]);
+  for(const s of [1,-1]){k.tube(city,[s*.22,top+.33,-2.54],[s*.22,top+.38,-2.54],.036,.026,10);k.ball(pale,[s*.22,top+.425,-2.54],.064,{n:18});}
+  // Keel machinery and thirteen drives in stepped groups.
+  for(let z=1.6;z>-3.6;z-=.30)k.deckMachinery(blocks,[0,-h.at(z)[4],z],[wide(z)*1.1+.06,.28],{down:true,cell:.07,high:.09,low:.015});
+  k.block(trench,[0,0,-4.45],[1.14,.32,.14]);k.faceMachinery(blocks,[0,0,-4.52],[1.08,.28],{aft:true,cell:.07,high:.06});
+  const engines=[...range(5).map(i=>[(i-2)*.215,.055,-4.50]),...range(4).map(i=>[(i-1.5)*.215,-.075,-4.50]),[-.70,.02,-4.18],[.70,.02,-4.18],[-.89,.02,-3.98],[.89,.02,-3.98]];
+  for(const p of engines)k.nozzle({shell:burnt,inner:burnt,glow},p,.076,.17,{n:18});
+  return k.finish([{p:[0,0,-4.95],color:0xff6a4a,power:1.8,reach:1.7}]);
 }
-function venator(){
-  const s=new T.Group(),m=palette(0x9aa4a6,0xb2bdbe,0x813c3c,0x84c2ed);
-  const sec=[[-4.02,1.68,0,.37,.40],[-3.58,2.19,0,.44,.45],[-2.64,2.34,0,.49,.42],[-1.89,1.59,0,.44,.34],[-.94,1.61,0,.42,.32],[1.01,1.06,0,.30,.22],[4.25,.037,0,.028,.027]];
-  loft(s,m.base,sec);skin(s,m,sec,221,.202,(x,z,side)=>side>0&&Math.abs(x)<.45&&z<3.19);
-  for(let z=-2.40;z<3.23;z+=.095){
-    const w=Math.min(.38,planeAt(sec,z)[1]*.48);
-    plate(s,m.recess,sec,0,z,w*1.02,.097,1,.016);
-    if(Math.round(z/.095)%2===0)fittedSlab(s,m.pipe,sec,0,z,w*.58,.141,.035);
-    for(const q of [-1,1]){
-      plate(s,m.accent,sec,q*w*.69,z,w*.43,.097,1,.015);
-      const x=q*w*.93;
-      fittedSlab(s,m.trim,sec,x,z,.040,.091,.051);
-      if(Math.round(z/.095)%4===0){
-        fittedSlab(s,m.pipe,sec,q*w*1.09,z,.078,.094,.061);
-        plate(s,m.recess,sec,q*w*1.1,z,.039,.037,1,.064);
-      }
-      if(Math.round(z/.095)%3===0)plate(s,m.port,sec,q*w*.31,z,.020,.029,1,.024);
-    }
-  }
-  for(const q of [-1,1]){
-    city(s,m,[[q*.58,-2.55,.75,1.54,.18,.32],[q*.53,-2.65,.53,1.14,.25,.51],[q*.53,-2.81,.39,.67,.32,.76]],72+q);
-    const x=q*.52;
-    box(s,m.recess,x,1.09,-2.85,.42,.15,.34);
-    box(s,m.base,x,1.19,-2.83,.60,.14,.33);
-    box(s,m.window,x,1.206,-2.659,.45,.043,.014);
-    for(let i=0;i<6;i++)box(s,m.trim,x-.18+i*.073,1.207,-2.65,.012,.043,.012);
-    for(let i=0;i<4;i++)engine(s,m,q*(.25+i*.38),i===3?-.14:.0,-4.00+(i===3?.16:0),[.27,.20,.165,.128][i]);
-    for(let z=-3.61;z<-.96;z+=.12){
-      const w=planeAt(sec,z)[1],xx=q*w*.63;
-      plate(s,m.accent,sec,xx,z,.17,.11,1,.018);
-    }
-  }
-  hangar(s,m,0,-.355,.49,.58,1.01);
-  serviceRun(s,m,sec,-1.50,2.67,.66,1,92);
-  serviceRun(s,m,sec,-3.01,1.63,.67,-1,882);
-  return batch(s);
-}
-const direction=new T.Vector3(.28,.54,.795).normalize();
-function stationMap(){
-  if(typeof document==='undefined')return null;
-  const c=document.createElement('canvas');c.width=1536;c.height=768;
-  const ctx=c.getContext('2d');if(!ctx)return null;
-  const n=rand(14301);ctx.fillStyle='#7e8586';ctx.fillRect(0,0,c.width,c.height);
-  for(let y=0,row=0;y<768;y+=8,row++){
-    const cos=Math.max(.56,Math.sin(y/768*Math.PI));
-    for(let x=-((row%3)*6)-n()*8;x<1536;){
-      const w=(9+n()*22)/cos, district=4.4*Math.sin(x*.024+y*.018)+3.8*Math.cos(x*.008-y*.034);
-      const v=123+Math.floor(n()*15+district);
-      ctx.fillStyle='rgb('+v+','+(v+3)+','+(v+4)+')';
-      ctx.fillRect(x+.36,y+.42,w-.63,7.64);
-      if(n()<.51){ctx.fillStyle='rgba(35,44,49,.23)';ctx.fillRect(x+2,y+2,1+n()*4,.8+n()*1.4);}
-      if(n()<.19){ctx.fillStyle='rgba(245,231,190,.40)';ctx.fillRect(x+w*.63,y+5,.8,.9);}
-      if(n()<.34){ctx.fillStyle='rgba(240,242,235,.13)';ctx.fillRect(x+1.3,y+7,w*.65,.43);}
-      x+=w;
-    }
-  }
-  for(let j=0;j<160;j++){
-    const x=n()*1536,y=n()*768,h=1+n()*3;
-    ctx.fillStyle='rgba(34,45,52,.14)';ctx.fillRect(x,y,n()*14,h);
-  }
-  ctx.fillStyle='#465259';ctx.fillRect(0,380,1536,8);
-  for(let x=0;x<1536;x+=10){
-    ctx.fillStyle=x%30?'#6b777b':'#939f9f';ctx.fillRect(x+2,383.5,5.4,1.35);
-  }
-  const map=new T.CanvasTexture(c);map.colorSpace=T.SRGBColorSpace;map.anisotropy=4;return map;
-}
+
 function station(){
-  const s=new T.Group(),m=palette(0x7f888b,0x9ba6a6,0x7b8589,0x88abc7);
-  const radius=4.16,dishLimit=.292,dishDepth=.73;
-  const dishOffset=(a)=>a<dishLimit?dishDepth*(1-(a/dishLimit)**2):0;
-  const hull=new T.SphereGeometry(radius,224,144), p=hull.getAttribute('position'), norm=new T.Vector3(),
-    color=new T.Color(),colors=[];
-  for(let i=0;i<p.count;i++){
-    norm.set(p.getX(i),p.getY(i),p.getZ(i)).normalize();
-    const angle=Math.acos(T.MathUtils.clamp(direction.dot(norm),-1,1));
-    const trench=Math.abs(norm.y);
-    let r=radius;
-    if(trench<.026)r-=.176*(1-T.MathUtils.smoothstep(trench,.013,.026));
-    r-=dishOffset(angle);
-    p.setXYZ(i,norm.x*r,norm.y*r,norm.z*r);
-    const v=1+.023*Math.sin(i*7.572)+.031*Math.sin(norm.x*54+norm.z*47);
-    color.setRGB(v,v,v);colors.push(color.r,color.g,color.b);
+  const y=navy(153,[0x80868a,0x898f92,0x757b7f]),{k,rand,hull,pale,shade,city,trench,lamp,blocks,dark}=y,R=4.12;
+  const point=(a,t,r=R)=>[cos(t)*sin(a)*r,sin(t)*r,cos(t)*cos(a)*r];
+  const aim=new T.Vector3(-.34,.52,.785).normalize(),cap=.285,inside=(a,t,m=0)=>new T.Vector3(...point(a,t,1)).angleTo(aim)<cap+m;
+  // Two hemispheres on either side of a real equatorial trench.
+  const gap=.030,cols=192,rows=70,position=[],normal=[];
+  for(const s of [1,-1])for(const j of range(rows))for(const i of range(cols)){
+    const t0=s*(gap+(PI/2-gap)*j/rows),t1=s*(gap+(PI/2-gap)*(j+1)/rows),a0=i*2*PI/cols,a1=(i+1)*2*PI/cols;
+    const q=[[a0,t0],[a1,t0],[a1,t1],[a0,t1]];if(q.every(([a,t])=>inside(a,t)))continue;
+    for(const n of s>0?[0,1,2,0,2,3]:[0,2,1,0,3,2]){position.push(...point(...q[n]));normal.push(...point(...q[n],1));}
   }
-  hull.setAttribute('color',new T.Float32BufferAttribute(colors,3));hull.computeVertexNormals();
-  const paint=stationMap();
-  const surface=new T.MeshStandardMaterial({color:paint?0xe3e7e8:0x859097,map:paint,roughness:.89,metalness:.23,vertexColors:true});
-  const mesh=add(s,hull,surface);mesh.userData.occluder=true;
-  const facing=new T.Quaternion().setFromUnitVectors(new T.Vector3(0,0,1),direction);
-  const placeRing=(m,radius,t,z)=>{
-    const c=direction.clone().multiplyScalar(z);
-    const o=ring(s,m,c.x,c.y,c.z,radius,t,64);o.quaternion.copy(facing);
-  };
-  const ringAt=(material,a,thickness,extra=.010)=>{
-    const r=radius-dishOffset(a);
-    placeRing(material,r*Math.sin(a),thickness,r*Math.cos(a)+extra);
-  };
-  ringAt(m.trim,.290,.024);
-  ringAt(m.recess,.281,.027);
-  ringAt(m.pipe,.241,.020);
-  ringAt(m.pipe,.194,.017);
-  ringAt(m.trim,.135,.018);
-  ringAt(m.recess,.084,.012);
-  const local=(a,theta,lift=0)=>{
-    const r=radius-dishOffset(a);
-    return new T.Vector3(r*Math.sin(a)*Math.cos(theta),r*Math.sin(a)*Math.sin(theta),r*Math.cos(a)+lift).applyQuaternion(facing);
-  };
-  for(let j=0;j<22;j++){
-    const theta=(j+.17)*TAU/22,v=local(.290,theta,.018);
-    const block=box(s,j%5===0?m.trim:m.pipe,v.x,v.y,v.z,.049,.076,.043);
-    block.quaternion.copy(facing);block.rotateZ(theta-Math.PI/2);
-    for(const a of [.16,.215,.258]){
-      const p=local(a,theta,.017),pa=local(a-.020,theta,.017),pb=local(a+.020,theta,.017);
-      const d=pb.clone().sub(pa);
-      const rib=add(s,new T.CylinderGeometry(.012,.012,d.length(),5),j%4?m.pipe:m.trim,p.x,p.y,p.z);
-      rib.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),d.normalize());
+  const shell=new T.BufferGeometry();shell.setAttribute('position',new T.Float32BufferAttribute(position,3));shell.setAttribute('normal',new T.Float32BufferAttribute(normal,3));k.add(shell,hull,{shell:true});
+  // Latitude bands of plates and blocks; density varies like city districts.
+  for(const s of [1,-1])for(const j of range(19)){
+    const t0=gap+.012+j*.079,t1=t0+.072;if(t1>1.52)break;
+    const n=Math.max(6,Math.round(58*cos((t0+t1)/2)));
+    for(const i of range(n)){
+      if(rand()<.42)continue;
+      const a0=(i+rand()*.2)*2*PI/n,a1=a0+(.45+rand()*.42)*2*PI/n,b0=t0+rand()*.022,b1=t1-rand()*.022;
+      if([[a0,b0],[a1,b0],[a0,b1],[a1,b1]].some(([a,t])=>inside(a,s*t,.05)))continue;
+      k.skinPlate(rand()<.30?shade:rand()<.5?pale:hull,(a,t)=>point(a,s*t),[a0,a1],[b0,b1],.008+rand()*.012,{nu:2,nv:1,flip:s<0});
     }
   }
-  const center=direction.clone().multiplyScalar(radius-dishDepth+.032);
-  const node=pipe(s,m.recess,center.x,center.y,center.z,.096,.123,.058,20);
-  node.quaternion.copy(facing).multiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(1,0,0),Math.PI/2));
-  const burnished=new T.MeshStandardMaterial({color:0x68767d,roughness:.87,metalness:.29});
-  const darkRing=new T.MeshStandardMaterial({color:0x39474f,roughness:.91,metalness:.27});
-  for(const y of [-.094,.094]){
-    const o=ring(s,burnished,0,y,0,4.137,.018,144);o.rotation.x=Math.PI/2;
-  }
-  for(const y of [-.066,.066]){
-    const o=ring(s,darkRing,0,y,0,4.011,.012,144);o.rotation.x=Math.PI/2;
-  }
-  for(let i=0;i<128;i++){
-    const a=i*TAU/128,r=4.008;
-    const o=box(s,i%13===0?m.port:i%4===0?m.trim:m.pipe,r*Math.cos(a),-.012,r*Math.sin(a),.036,.034,.042+(i%3)*.014);o.rotation.y=-a;
-    if(i%3===0)box(s,burnished,(r+.026)*Math.cos(a),.033,(r+.026)*Math.sin(a),.035,.026,.046).rotation.y=-a;
-  }
-  // Low raised strips, staggered around the exterior; their bevels become
-  // visible near the limb instead of relying on a baked checker pattern.
-  for(let band=0;band<12;band++){
-    const latitude=-1.16+band*.213;
-    if(Math.abs(latitude)<.103)continue;
-    const y=radius*Math.sin(latitude),r=radius*Math.cos(latitude);
-    for(let i=0;i<21;i++){
-      const theta=(i+(band%3)*.31)*TAU/21;
-      const x=r*Math.cos(theta),z=r*Math.sin(theta);
-      const normal=new T.Vector3(x,y,z).normalize();
-      if(normal.dot(direction)>.948 || (i+2*band)%5===0)continue;
-      const o=box(s,(i+band)%7===0?m.pipe:burnished,x*1.001,y*1.001,z*1.001,.065+(i%4)*.018,.024,.013);
-      o.quaternion.setFromUnitVectors(new T.Vector3(0,0,1),normal);
-      if((i+band)%3===0){
-        const p=o.position.clone().addScaledVector(normal,.009);
-        const j=box(s,m.trim,p.x,p.y,p.z,.030,.006,.010);j.quaternion.copy(o.quaternion);
-      }
+  for(const _ of range(620)){const a=rand()*2*PI,t=Math.asin(rand()*1.96-.98);if(Math.abs(t)<.05||inside(a,t,.04))continue;const p=new T.Vector3(...point(a,t,R+.004));k.block(rand()<.55?lamp:city,p,rand()<.5?[.012,.012,.012]:[.05,.03,.04],{basis:[p.clone().cross(new T.Vector3(0,1,0)).normalize(),p.clone().normalize(),p.clone().normalize().cross(p.clone().cross(new T.Vector3(0,1,0)).normalize())]});}
+  // Trench floor, walls, docking bays and lights.
+  const wall=sin(gap)*R;
+  k.lathe(trench,[[R-.20,-wall],[R-.20,wall]],[0,0,0],[0,1,0],160,{shell:true});k.lathe(shade,[[R-.20,wall],[R*cos(gap),wall]],[0,0,0],[0,1,0],160);k.lathe(shade,[[R*cos(gap),-wall],[R-.20,-wall]],[0,0,0],[0,1,0],160);
+  for(const i of range(300)){const a=i*2*PI/300,r=R-.20;if(i%2)k.block(lamp,[sin(a)*(r+.17),(rand()-.5)*wall*1.6,cos(a)*(r+.17)],[.016,.012,.012],{r:[0,a,0]});k.block(blocks[i%5],[sin(a)*r,(rand()-.5)*wall*1.1,cos(a)*r],[.045+rand()*.03,.05+rand()*.12,.05+rand()*.15],{r:[0,a,0]});}
+  for(const s of [1,-1])k.lathe(pale,[[R+.012,s*wall],[R+.012,s*(wall+.035)],[R-.004,s*(wall+.05)]].slice()[s>0?'slice':'reverse'](),[0,0,0],[0,1,0],160);
+  // Superlaser dish: stepped rim, concave floor, eight tributary emitters.
+  const c=aim.clone().multiplyScalar(R*cos(cap)),rim=R*sin(cap),d=[aim.x,aim.y,aim.z];
+  const bowl=r=>-.40*(1-(r/rim)**2);
+  k.lathe(pale,[[rim+.13,-.04],[rim+.115,.035],[rim+.02,.050],[rim-.015,.02],[rim-.02,-.03]],c.toArray(),d,96);
+  k.lathe(shade,range(15).map(i=>{const r=(rim-.015)*(1-i/14);return [r,bowl(r)];}),c.toArray(),d,96,{shell:true});
+  const u=new T.Vector3(0,1,0).cross(aim).normalize(),v=aim.clone().cross(u),local=(r,a,h)=>c.clone().addScaledVector(u,cos(a)*r).addScaledVector(v,sin(a)*r).addScaledVector(aim,h);
+  for(const r of [.30,.58,.84,1.06])k.ring(r<.5?pale:city,local(0,0,bowl(r)+.008),d,r,.012,72);
+  for(const i of range(48)){const a=i*PI/24;k.tube(city,local(i%6?.60:.32,a,bowl(i%6?.60:.32)+.004),local(rim-.03,a,bowl(rim-.03)+.004),.007,.007,4);}
+  for(const i of range(8)){const a=i*PI/4+PI/8;k.tube(pale,local(.90,a,bowl(.90)-.01),local(.90,a,bowl(.90)+.055),.055,.045,16);k.tube(dark,local(.90,a,bowl(.90)+.050),local(.90,a,bowl(.90)+.060),.026,.026,12);}
+  k.tube(pale,local(0,0,bowl(0)-.02),local(0,0,bowl(0)+.05),.20,.17,32);k.tube(dark,local(0,0,bowl(0)+.045),local(0,0,bowl(0)+.056),.115,.115,28);k.tube(pale,local(0,0,bowl(0)+.04),local(0,0,bowl(0)+.075),.05,.03,16);
+  return k.finish();
+}
+
+function venator(){
+  const y=navy(164,[0x999a96,0xa2a39e,0x8a8b87]),{k,rand,hull,pale,shade,city,trench,lamp,blocks,windows,terrace,steel,dark,burnt}=y;
+  const red=k.material(0x5e2b26,{skin:'capital'}),glow=k.material(0xdcf0ff,{skin:null,glow:0x72baff,glowPower:3});
+  const h=wedge([[4.50,.06,.03,.05,.05,.020],[4.1,.20,.10,.11,.10,.035],[1.4,1.02,.30,.30,.26,.045],[-1.4,1.84,.42,.46,.38,.055],[-2.55,2.20,.48,.52,.43,.055],[-3.15,2.06,.48,.52,.43,.055],[-3.55,1.40,.48,.50,.42,.055],[-4.0,1.12,.46,.46,.38,.050]]);
+  k.loft(shade,h.rings,{shell:true});
+  for(const s of [1,-1]){
+    k.tiles(h.flank(s),[.01,.985],[-3.95,4.2],12,42,(i,j)=>i===0&&j>8||(i>6&&i<9&&j>12&&j<22)||(i===9&&j<13&&j>6)?red:y.paint(),.006,{gap:.007,flip:s>0});plated(y,h.belly,s,false,9,32,[-3.95,4.2]);
+    windows((u,z)=>h.flank(s)(u,z).map((v,j)=>j===1?v+.009:v),[.15,.95],[-3.8,3.4],110);
+    // Dual turbolaser batteries beside the superstructure.
+    for(const i of range(4)){
+      const z=-.55-i*.48,x=s*(.84+i*.10),n=h.at(z),base=h.flank(s)((Math.abs(x)-n[2])/(n[1]-n[2]),z)[1];
+      k.lathe(city,[[.145,base-.04],[.145,base+.05],[.11,base+.08],[0,base+.09]],[x,0,z],[0,1,0],18);k.block(hull,[x,base+.12,z],[.15,.11,.17]);for(const d of [-.042,.042]){k.tube(steel,[x+s*.05,base+.13,z+d],[x+s*.34,base+.16,z+d+.04],.018,.013,8);}
     }
   }
-  return batch(s);
+  trenchLine(y,h,3.9,-3.4,58);
+  // Dorsal flight deck: long split doors between raised rails.
+  k.tiles(h.top,[.30,.70],[-.35,3.65],2,14,()=>rand()<.4?shade:city,.018,{flip:true,stagger:false});k.tiles(h.top,[.02,.28],[-.35,3.9],1,16,()=>red,.014,{flip:true});k.tiles(h.top,[.72,.98],[-.35,3.9],1,16,()=>red,.014,{flip:true});
+  for(const s of [1,-1])k.pipe(pale,[3.7,2.4,1.1,-.3].map(z=>[s*h.at(z)[2]*.42,h.at(z)[3]+.022,z]),.020);k.pipe(dark,[3.65,2.4,1.1,-.3].map(z=>[0,h.at(z)[3]+.020,z]),.010);
+  k.tiles(h.under,[.03,.97],[-3.9,4.1],2,16,y.paint,.008);k.block(dark,[0,-.36,-.7],[.46,.08,.95]);k.block(lamp,[0,-.405,-.7],[.36,.010,.02]);
+  // Stepped superstructure carrying two separate bridge towers.
+  terrace([-.42,.40],[-3.62,.98],.42,.72,hull);terrace([-.95,.38],[-3.52,.76],.70,.92,pale);terrace([-1.60,.36],[-3.35,.60],.90,1.06,hull);
+  k.slab(red,[[-.14,-1.02],[.14,-1.02],[.14,-1.52],[-.14,-1.52]],.92,.935,{bevel:.004});k.deckMachinery(blocks,[0,1.06,-2.45],[.34,1.5],{cell:.08,high:.11});
+  for(const s of [1,-1]){
+    k.deckMachinery(blocks,[s*.62,.92,-2.7],[.20,1.2],{cell:.08,high:.10});
+    const x=s*.36;
+    k.loft(hull,[[[x-.17,1.04,-2.20],[x+.17,1.04,-2.20],[x+.19,1.04,-2.86],[x-.19,1.04,-2.86]],[[x-.10,1.50,-2.36],[x+.10,1.50,-2.36],[x+.12,1.50,-2.78],[x-.12,1.50,-2.78]]],{shell:true});
+    k.machinery(blocks,[x+s*.15,1.28,-2.58],[0,1,0],[0,0,-s],[.32,.42],{cell:.06,high:.05});k.block(red,[x,1.30,-2.255],[.08,.34,.03],{r:[-.34,0,0]});
+    k.slab(pale,[[x-.18,-2.24],[x+.18,-2.24],[x+.27,-2.40],[x+.27,-2.74],[x+.17,-2.86],[x-.17,-2.86],[x-.27,-2.74],[x-.27,-2.40]],1.49,1.65,{bevel:.035,shell:true,tint:0});
+    k.slab(s>0?hull:red,[[x-.13,-2.34],[x+.13,-2.34],[x+.16,-2.70],[x-.16,-2.70]],1.64,1.70,{bevel:.02});
+    k.block(lamp,[x,1.575,-2.236],[.27,.024,.010]);windows((u,v)=>[x+s*.272,1.53+.08*v,-2.42-.3*u],[0,1],[0,1],14,.011);k.tube(steel,[x,1.70,-2.62],[x,1.94,-2.66],.010,.006,6);k.block(city,[x,1.72,-2.56],[.10,.06,.14]);
+  }
+  // Drives in two groups on the clipped stern.
+  k.block(trench,[0,.02,-4.0],[1.96,.66,.16]);k.faceMachinery(blocks,[0,.02,-4.08],[1.9,.60],{aft:true,cell:.10,high:.09});
+  for(const s of [1,-1]){k.nozzle({shell:burnt,inner:burnt,glow},[s*.34,.05,-4.0],.27,.44,{n:32});k.nozzle({shell:burnt,inner:burnt,glow},[s*.84,.03,-3.92],.20,.36,{n:28});for(const v of [-.20,.24])k.nozzle({shell:city,inner:burnt,glow},[s*.61,v,-3.98],.085,.20,{n:16});}
+  return k.finish([{p:[0,.03,-4.75],color:0x80c4ff,power:3,reach:2.4}]);
 }
 
 const P=(id,title,anchor,offset,body)=>({id,title,anchor,offset,body});
@@ -464,60 +200,60 @@ export const ships={
   'star-destroyer':{
     id:'star-destroyer',name:'Destróier Estelar',rowLabel:'Star Destroyer',serial:'012',short:'IMPERIAL',
     type:'Classe Imperial',length:'1.600 m',context:['Facção','Império Galáctico'],summary:'A silhueta em cunha que anuncia a presença da frota imperial.',
-    official:'https://www.starwars.com/databank/imperial-star-destroyer',home:[8,9,14],target:[0,.22,-.32],
+    official:'https://www.starwars.com/databank/imperial-star-destroyer',home:[-9.4,7.4,13],target:[0,.3,-.2],
     story:['O símbolo da frota imperial',[
       ['01 / Forma','Uma cunha em escala monumental','A proa estreita e a popa larga definem a forma do Destróier Estelar imperial.'],
       ['02 / Episódio IV','Na perseguição à Tantive IV','A abertura de Uma Nova Esperança põe um Destróier Estelar atrás da corveta de Leia, estabelecendo a diferença de escala entre as duas naves.'],
       ['03 / Operação','Mais do que uma nave de linha','O hangar ventral pode lançar caças TIE e outras embarcações menores. A ponte se eleva acima dos terraços da superestrutura.'],
     ]],
     poster:daggerPoster(),build:imperial,points:[
-      P('ponte','Ponte de comando',[.12,1.72,-2.75],[3,3,4],'A torre destaca a ponte acima da superestrutura em terraços. Dois domos sobressaem no topo.'),
-      P('hangar','Hangar ventral',[.04,-.51,.28],[2,-4,4],'A abertura no ventre do casco serve a naves menores; as bordas iluminadas ajudam a identificar a entrada.'),
-      P('popa','Bocal de propulsão',[.03,.07,-4.38],[3,2,-5],'Os bocais principais ficam entre os menores. Placas e aros dão profundidade ao conjunto visto pela popa.'),
+      P('ponte','Ponte de comando',[0,2.16,-2.40],[-2.6,1.6,4],'A torre destaca a ponte acima da superestrutura em terraços. Dois domos sobressaem no topo.'),
+      P('hangar','Hangar ventral',[0,-.47,.10],[-2,-4,4],'A abertura no ventre do casco serve a naves menores; as bordas iluminadas ajudam a identificar a entrada.'),
+      P('popa','Bocal de propulsão',[0,.10,-4.42],[-2.6,1.6,-5],'Os bocais principais ficam entre os menores. Placas e aros dão profundidade ao conjunto visto pela popa.'),
     ],
   },
   executor:{
     id:'executor',name:'Executor',rowLabel:'Super Star Destroyer / Executor',serial:'013',short:'EXECUTOR',
     type:'Superdestróier',length:'19.000 m',context:['Facção','Império Galáctico'],summary:'A nave-capitânia de Darth Vader, reconhecível pela longa ponta de flecha e pela superestrutura que parece uma cidade.',
-    official:'https://www.starwars.com/databank/executor/',home:[8,9,14],target:[0,.1,-.17],
+    official:'https://www.starwars.com/databank/executor/',home:[-9.6,6.6,12.6],target:[0,.1,-.1],
     story:['A capitânia de Darth Vader',[
       ['01 / Configuração','Uma ilha no dorso','A superestrutura densamente recortada contrasta com a placa contínua do casco em ponta de flecha.'],
       ['02 / Episódio V','O Esquadrão da Morte','A Executor liderou a força imperial no ataque a Hoth e perseguiu a Millennium Falcon até Bespin.'],
       ['03 / Episódio VI','O fim em Endor','Na batalha de Endor, a capitânia perdeu o controle e atingiu a segunda Estrela da Morte.'],
     ]],
     poster:daggerPoster('#ad8177','<path d="M216 122h28v149h-28z" fill="none" stroke="#c29b80"/>'),build:executor,points:[
-      P('ilha','Ilha da superestrutura',[.30,.78,-2.00],[3,4,4],'Volumes de altura desigual agrupam-se no centro. Vistos de perto, lembram quadras e avenidas de uma cidade.'),
-      P('ponte','Torre da capitânia',[.03,1.39,-2.85],[3,2,4],'A ponte trapezoidal fica perto da popa da ilha; os dois domos ajudam a distinguir sua silhueta.'),
-      P('propulsao','Conjunto de treze motores',[.05,-.16,-4.68],[2,-.4,-5],'Treze propulsores, agrupados em níveis, compõem a assinatura vermelha da popa.'),
+      P('ilha','Ilha da superestrutura',[-.22,.74,-1.70],[-3,3,3.4],'Volumes de altura desigual agrupam-se no centro. Vistos de perto, lembram quadras e avenidas de uma cidade.'),
+      P('ponte','Torre da capitânia',[0,1.05,-2.34],[-2.2,1.3,3.6],'A ponte trapezoidal fica perto da popa da ilha; os dois domos ajudam a distinguir sua silhueta.'),
+      P('propulsao','Conjunto de treze motores',[0,.06,-4.70],[-1.6,.9,-5],'Treze propulsores, agrupados em níveis, compõem a assinatura vermelha da popa.'),
     ],
   },
   'death-star':{
     id:'death-star',name:'Estrela da Morte',rowLabel:'Death Star',serial:'014',short:'ESTRELA DA MORTE I',
     type:'Estação de batalha',length:'160 km',sizeLabel:'Diâmetro',context:['Facção','Império Galáctico'],summary:'A primeira estação de batalha imperial, com dimensões de uma pequena lua.',
-    official:'https://www.starwars.com/databank/death-star',home:[7,6,19.7],target:[0,0,0],
+    official:'https://www.starwars.com/databank/death-star',home:[-7,5,19.7],target:[0,0,0],
     story:['Uma estação do tamanho de uma lua',[
       ['01 / Variante','A primeira Estrela da Morte','Este modelo representa a estação completa de Uma Nova Esperança, não a segunda estação, ainda em construção em O Retorno de Jedi.'],
       ['02 / Construção','Um projeto imperial secreto','O projeto começou durante as Guerras Clônicas, com a participação dos geonosianos. Tarkin supervisionou a etapa posterior da construção.'],
       ['03 / Escala','160 quilômetros','A largura no equador é de 160 km. A escala e a silhueta esférica explicam por que a estação é confundida com uma lua.'],
     ]],poster:deathPoster,build:station,points:[
-      P('prato','Depressão circular',[1.08,2.13,3.32],[2,2,5],'O grande rebaixo circular quebra a curvatura regular da estação. Anéis concêntricos e relevos dão profundidade ao prato.'),
-      P('trincheira','Trincheira equatorial',[1.54,.02,3.94],[3,.65,5],'Uma faixa rebaixada percorre o equador. É uma divisão visível entre os hemisférios, não apenas uma linha de pintura.'),
-      P('placas','Malha de placas externas',[-1.76,2.05,3.19],[-3,4,5],'A superfície é composta por muitas placas, juntas e pontos de luz. A escala desses pequenos detalhes ajuda a ler a escala da esfera.'),
+      P('prato','Depressão circular',[-1.30,2.02,3.04],[-1.6,1.6,5],'O grande rebaixo circular quebra a curvatura regular da estação. Anéis concêntricos e relevos dão profundidade ao prato.'),
+      P('trincheira','Trincheira equatorial',[1.40,.02,3.86],[1.6,.65,5],'Uma faixa rebaixada percorre o equador. É uma divisão visível entre os hemisférios, não apenas uma linha de pintura.'),
+      P('placas','Malha de placas externas',[1.76,2.08,3.12],[2,2.6,5],'A superfície é composta por muitas placas, juntas e pontos de luz. A escala desses pequenos detalhes ajuda a ler a escala da esfera.'),
     ],
   },
   venator:{
     id:'venator',name:'Venator',rowLabel:'Venator-class Star Destroyer',serial:'018',short:'CLASSE VENATOR',
     type:'Cruzador de ataque',length:'1.155 m',context:['Facção','República Galáctica'],summary:'O cruzador da República, com duas pontes, listras vermelhas e um longo convés de voo dorsal.',
-    official:'https://www.starwars.com/databank/republic-attack-cruiser',home:[8,10,14],target:[0,.1,-.21],
+    official:'https://www.starwars.com/databank/republic-attack-cruiser',home:[-9.2,8,13],target:[0,.1,-.21],
     story:['O cruzador da República',[
       ['01 / Variante','As cores das Guerras Clônicas','Esta versão retrata o cruzador de ataque republicano, com faixas vermelhas sobre o casco cinza.'],
       ['02 / Operação','Proa e convés de voo','A metade dianteira da espinha dorsal abriga um convés para operação de caças. Portas compridas abrem acesso pela parte superior.'],
       ['03 / Episódio III','A frota sobre Coruscant','Cruzadores deste tipo aparecem em A Vingança dos Sith e em The Clone Wars, onde servem à República Galáctica.'],
     ]],
     poster:daggerPoster('#ac5c50','<path d="M230 80v108m-31 34h62m-56-16v27m50-27v27" fill="none" stroke="#ad6457" stroke-width="5"/>'),build:venator,points:[
-      P('conves','Convés de voo dorsal',[0,.45,1.52],[2,4,5],'A faixa comprida no dorso marca a área do convés de voo. O acesso superior distingue o Venator dos Destróieres Estelares imperiais.'),
-      P('pontes','Torres gêmeas',[.48,1.33,-2.65],[3,3,4],'As duas estruturas de comando lado a lado formam uma das silhuetas mais reconhecíveis da classe.'),
-      P('motores','Propulsão de popa',[.35,.06,-4.40],[2,1,-5],'Campânulas de tamanhos diferentes formam os dois conjuntos de propulsão.'),
+      P('conves','Convés de voo dorsal',[0,.34,1.70],[-2.2,3.4,4.4],'A faixa comprida no dorso marca a área do convés de voo. O acesso superior distingue o Venator dos Destróieres Estelares imperiais.'),
+      P('pontes','Torres gêmeas',[-.36,1.66,-2.30],[-2.4,1.8,4],'As duas estruturas de comando lado a lado formam uma das silhuetas mais reconhecíveis da classe.'),
+      P('motores','Propulsão de popa',[-.34,.05,-4.46],[-2,1.4,-5],'Campânulas de tamanhos diferentes formam os dois conjuntos de propulsão.'),
     ],
   },
 };
