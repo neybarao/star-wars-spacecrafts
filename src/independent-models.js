@@ -272,7 +272,7 @@ export const ships={
     build:buildScimitar,points:[
       {id:'sc-cabine',title:'Cabine elevada',anchor:[0,1.06,-.48],offset:[-2.6,2.6,4.6],body:'A cabine se eleva junto à parte traseira da nave. As faixas estreitas dividem o vidro sobre o casco.'},
       {id:'sc-proa',title:'Proa alongada',anchor:[0,.20,3.10],offset:[-3,3,4.6],body:'O nariz estreito avança muito à frente da cabine. Placas e juntas diminuem de tamanho até a ponta.'},
-      {id:'sc-painel',title:'Painéis laterais',anchor:[-2.02,1.55,-1.75],offset:[-4.6,2,3],body:'Os painéis angulados envolvem a região traseira e são montados sobre articulações laterais.'},
+      {id:'sc-painel',title:'Painéis laterais',anchor:[-2.28,1.05,-1.80],offset:[-4.6,2,3],body:'Os painéis angulados envolvem a região traseira e são montados sobre articulações laterais.'},
       {id:'sc-motor',title:'Conjunto traseiro',anchor:[-.52,.05,-3.92],offset:[-2,1.6,-5],body:'As aberturas circulares de propulsão ficam rebaixadas na extremidade oposta à proa.'},
     ],
   },

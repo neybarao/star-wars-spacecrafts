@@ -140,6 +140,9 @@ footer { padding-block: 1.2rem 2.1rem; gap: 1rem; color: var(--muted); font-size
 @media (min-width: 721px) and (max-width: 930px) {
   .controls-label { display: none; }
   .falcon-controls button { padding-inline: .4rem; font-size: .6rem; }
+  .stats { grid-template-columns: 1.3fr 1fr 1fr; }
+  .stats div { padding-inline: .36rem; }
+  .stats dd { font-size: .66rem; letter-spacing: -.035em; }
 }
 @media (max-width: 720px) {
   .masthead { min-height: 3.65rem; }

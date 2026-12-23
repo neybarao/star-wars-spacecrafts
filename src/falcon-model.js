@@ -6,7 +6,7 @@ import { Kit } from './hull-kit.js';
 export const points = [
   { id:'cabine', title:'Cabine lateral', anchor:[-4.22,.52,2.62], offset:[-3.4,2.6,5.2], body:'A cabine fica fora do eixo central, a estibordo. Esse volume deslocado quebra a simetria do casco e torna a Falcon reconhecível mesmo de longe.' },
   { id:'antena', title:'Antena circular', anchor:[1.72,1.42,1.62], offset:[4,3.4,5], body:'Este é o prato circular da configuração escolhida: a Falcon de Uma Nova Esperança.' },
-  { id:'rampa', title:'Rampa de embarque', anchor:[-2.05,-1.02,1.12], offset:[-3.4,-3.2,4], body:'Acesso à nave pelo lado inferior do casco. A vista de inspeção desce para mostrar a abertura entre o casco e a rampa.' },
+  { id:'rampa', title:'Rampa de embarque', anchor:[-2.05,-.98,1.42], offset:[-3.4,-3.2,4], body:'Acesso à nave pelo lado inferior do casco. A vista de inspeção desce para mostrar a abertura entre o casco e a rampa.' },
   { id:'motores', title:'Motores traseiros', anchor:[0,.02,-3.92], offset:[1.6,1.7,-6], body:'A faixa azul corre ao longo da popa. Vista por trás, ela destaca a curva larga do conjunto de propulsão.' },
   { id:'mandibulas', title:'Mandíbulas frontais', anchor:[.95,.42,4.75], offset:[2.4,3.2,5], body:'As duas extensões do casco deixam um vão aberto na proa e criam a silhueta bifurcada característica da nave.' },
 ];
@@ -256,7 +256,13 @@ export function buildFalcon(){
   });
 
   // Boarding ramp, lowered from the starboard belly.
-  k.block(dark,[-2.05,-.50,.92],[.70,.10,1.25]);
+  // The open bay has a lit ceiling, so the gap above the ramp reads as an interior.
+  const lamp=k.material(0xffe2b4,{skin:null,glow:0xffc878,glowPower:1.6});
+  k.block(gear,[-2.05,-.50,.92],[.70,.10,1.25]);
+  for(const x of [-.37,.37])k.block(aged,[-2.05+x,-.55,.92],[.07,.10,1.34]);
+  for(const z of [.27,1.57])k.block(aged,[-2.05,-.55,z],[.80,.10,.07]);
+  for(let i=0;i<5;i++)k.block(steel,[-2.05,-.555,.45+i*.235],[.62,.03,.035]);
+  for(const x of [-.24,.24])k.block(lamp,[-2.05+x,-.556,.92],[.035,.014,1.08]);
   k.at({p:[-2.05,-.80,1.02],r:[.36,0,0]},()=>{
     k.block(hull,[0,0,0],[.56,.07,1.30]);
     for(let i=0;i<8;i++)k.block(dark,[0,.045,-.50+i*.145],[.46,.022,.030]);

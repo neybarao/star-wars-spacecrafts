@@ -47,7 +47,7 @@ export function lightShip(renderer,scene,ship,{compact=false,keySide=-1}={}){
   // Low-power shadowed sky lights approximate ambient occlusion in recesses.
   const sky=compact?[[.35,1,-.25],[-.5,.6,.75]]:[[.8,1,.3],[-.5,1,-.6],[-.2,.45,1]];
   for(const direction of sky)light(0xc4d6ec,1.15/sky.length,direction,compact?512:1024,5);
-  light(0x9db4cc,1.0,[-.3,-1,.5]);
+  light(0xaebccb,2.1,[-.3,-1,.5]);
   scene.add(new T.HemisphereLight(0xa8bdd4,0x55565a,.42));
   for(const {p,color=0x6db8ff,power=6,reach=3} of ship.userData.engines??[]){
     const glow=new T.PointLight(color,power,reach,2);glow.position.set(...p);scene.add(glow);
