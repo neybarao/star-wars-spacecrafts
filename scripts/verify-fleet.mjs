@@ -3,6 +3,7 @@ import * as T from 'three';
 import { englishDossiers } from '../src/english-dossiers.js';
 import { archiveQuery } from '../src/localization.js';
 import { archiveGroups, fallbackPoster, loadFleetEntry, selectShipFrom } from '../src/ship-registry.js';
+import { photoSize } from '../src/photo-mode.js';
 import { buildFalcon, points as falconPoints } from '../src/falcon-model.js';
 import { buildXWing, buildTIE, xWingPoints, tiePoints } from '../src/fighter-models.js';
 const catalog=archiveGroups.flatMap(([,ships])=>ships);
@@ -14,6 +15,7 @@ assert.equal(archiveQuery('razor-crest',false),'?nave=razor-crest');
 assert.equal(new Set(catalog.map(([id])=>id)).size,18);
 assert.equal(selectShipFrom('?nave=constructor'),'');
 assert.equal(selectShipFrom('?nave=death-star'),'death-star');
+assert.deepEqual(['16:9','1:1','4:5','9:16'].map(format=>photoSize(format,3840)),[[3840,2160],[3840,3840],[3072,3840],[2160,3840]]);
 const finiteVector=arr=>Array.isArray(arr)&&arr.length===3&&arr.every(Number.isFinite);
 function verify(id,build,points){
   const [summary,heading,story,translatedPoints]=englishDossiers[id==='millennium-falcon'?'falcon':id];

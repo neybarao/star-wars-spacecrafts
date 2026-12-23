@@ -2,6 +2,7 @@ import { localizePoints, text } from './localization.js';
 import * as T from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { configureRenderer, lightShip } from './studio.js';
+import { createPhotoMode } from './photo-mode.js';
 import { buildFalcon, points as falconPoints } from './falcon-model.js';
 
 export async function mountFalcon(meta=null) {
@@ -23,7 +24,7 @@ export async function mountFalcon(meta=null) {
   list.setAttribute('aria-label',text('Partes: ','Parts: ')+shipName);
   const reduced=matchMedia('(prefers-reduced-motion: reduce)');
   const markers=[], buttons=[];
-  let active=-1, focus=null, standby=null, stageVisible=true, go=null;
+  let active=-1, focus=null, standby=null, stageVisible=true, go=null, photo=null;
   const initial=()=>{
     partPanel.classList.remove('is-active');
     closeDetail.hidden=true;
@@ -33,6 +34,7 @@ export async function mountFalcon(meta=null) {
     for(const el of [...buttons,...markers])el.setAttribute('aria-pressed','false');
   };
   const choose=(index,trigger)=>{
+    photo?.exit(false);
     if(active===index){clear(true);return;}
     if(active===-1 && standby)standby();
     active=index;lastTrigger=trigger;
@@ -68,7 +70,8 @@ export async function mountFalcon(meta=null) {
     status.textContent=text('WebGL 2 indisponível. Explore as partes na lista abaixo.','WebGL 2 is unavailable. Explore the parts in the list below.');
     return;
   }
-  renderer.setPixelRatio(Math.min(devicePixelRatio,1.65));
+  const screenRatio=()=>Math.min(devicePixelRatio,1.65);
+  renderer.setPixelRatio(screenRatio());
   configureRenderer(renderer);
   renderer.domElement.tabIndex=0;
   renderer.domElement.setAttribute('aria-label',text('Visor 3D: ','3D viewer: ')+shipName+text('. Use as setas para girar.','. Use the arrow keys to rotate.'));
@@ -80,6 +83,8 @@ export async function mountFalcon(meta=null) {
   lightShip(renderer,scene,ship,{compact:mobile.matches||matchMedia('(pointer: coarse)').matches});
   const orbit=new OrbitControls(camera,renderer.domElement);
   orbit.enablePan=false;orbit.minDistance=meta?.id==='death-star'?5:4;orbit.maxDistance=34;
+  // Tall photo formats need more distance to fit a long hull.
+  const photoDistance=80;
   const homeView=new T.Vector3(...(meta?.home??[-9.4,7.8,13])), homeTarget=new T.Vector3(...(meta?.target??[0,0,.9]));
   const hero=stage.closest('.hero');
   const fullButton=controlsBar.querySelector('[data-view="fullscreen"]');
@@ -93,9 +98,10 @@ export async function mountFalcon(meta=null) {
   const fittingCamera=new T.PerspectiveCamera(34,1,.1,100);
   // Fill the free area of the stage from a given direction, whatever the ship.
   const frame=(direction,target)=>{
-    const w=Math.max(1,stage.clientWidth),h=Math.max(1,stage.clientHeight),compact=mobile.matches;
+    const compact=mobile.matches,shot=photo?.active?photo.layout(compact):null;
+    const w=shot?shot.aspect:Math.max(1,stage.clientWidth),h=shot?1:Math.max(1,stage.clientHeight);
     const vector=direction.clone().setLength(20),centre=target.clone(),v=new T.Vector3(),slope=Math.tan(fittingCamera.fov*Math.PI/360);
-    const wide=compact?.90:.60,tall=compact?.56:.74;
+    const wide=shot?.82:compact?.90:.60,tall=shot?.78:compact?.56:.74;
     fittingCamera.aspect=w/h;fittingCamera.updateProjectionMatrix();
     for(let i=0;i<7;i++){
       fittingCamera.position.copy(centre).add(vector);fittingCamera.lookAt(centre);fittingCamera.updateMatrixWorld();
@@ -103,7 +109,7 @@ export async function mountFalcon(meta=null) {
       for(const point of bounds){v.copy(point).project(fittingCamera);low.min(v);high.max(v);}
       const distance=vector.length(),x=(low.x+high.x)/2,y=(low.y+high.y)/2;
       centre.add(new T.Vector3(x*slope*distance*w/h,y*slope*distance,0).applyQuaternion(fittingCamera.quaternion));
-      vector.setLength(T.MathUtils.clamp(distance*Math.max((high.x-low.x)/2/wide,(high.y-low.y)/2/tall),9,33));
+      vector.setLength(T.MathUtils.clamp(distance*Math.max((high.x-low.x)/2/wide,(high.y-low.y)/2/tall),shot?orbit.minDistance:9,shot?photoDistance:33));
     }
     return [centre.clone().add(vector),centre];
   };
@@ -156,6 +162,7 @@ export async function mountFalcon(meta=null) {
     }
   });
   const keyListener=e=>{
+    if(e.key==='Escape'&&photo.active){e.preventDefault();photo.exit();return;}
     if(e.key==='Escape'&&active!==-1){e.preventDefault();clear(true);return;}
     if(e.target!==renderer.domElement)return;
     const steps={ArrowLeft:[-.16,0],ArrowRight:[.16,0],ArrowUp:[0,-.14],ArrowDown:[0,.14]};
@@ -195,7 +202,7 @@ export async function mountFalcon(meta=null) {
       orbit.target.lerpVectors(go.targetFrom,go.t,eased);orbit.update();
       if(progress>=1)go=null;
     }
-    renderer.render(scene,camera);layoutMarkers();
+    renderer.render(scene,camera);if(!photo?.active)layoutMarkers();
     if(go)schedule();
   }
   function schedule(){if(!queued&&!lost&&stageVisible)queued=requestAnimationFrame(render);}
@@ -203,14 +210,44 @@ export async function mountFalcon(meta=null) {
   const resize=()=>{
     const w=stage.clientWidth,h=stage.clientHeight;
     if(!w||!h)return;
+    if(photo?.active){
+      const shot=photo.layout(mobile.matches);
+      camera.aspect=shot.aspect;camera.clearViewOffset();
+      renderer.setPixelRatio(screenRatio());
+      renderer.setSize(shot.w,shot.h,false);schedule();return;
+    }
     camera.aspect=w/h;
     camera.setViewOffset(w,h,mobile.matches?0:-Math.round(w*.15),-Math.round(h*(mobile.matches?.043:.015)),w,h);
     renderer.setSize(w,h,false);schedule();
   };
+  const refit=()=>move(...frame(camera.position.clone().sub(orbit.target),orbit.target));
+  let beforePhoto=null;
+  photo=createPhotoMode({stage,controlsBar,shipName,viewer:{
+    enter(){
+      clear();
+      beforePhoto=go?[go.p,go.t]:[camera.position.clone(),orbit.target.clone()];
+      orbit.maxDistance=photoDistance;resize();refit();
+    },
+    exit(){
+      go=null;camera.position.copy(beforePhoto[0]);orbit.target.copy(beforePhoto[1]);
+      orbit.maxDistance=34;orbit.update();resize();
+    },
+    reframe(){resize();refit();},
+    layout:resize,
+    renderTile(width,height,x,y,w,h){
+      if(lost)throw new Error('Graphics context lost');
+      if(go){camera.position.copy(go.p);orbit.target.copy(go.t);go=null;orbit.update();}
+      // layout() restores the screen size and pixel ratio after the last tile.
+      renderer.setPixelRatio(1);renderer.setSize(w,h,false);
+      camera.setViewOffset(width,height,x,y,w,h);
+      renderer.render(scene,camera);
+      return renderer.domElement;
+    },
+  }});
   new ResizeObserver(resize).observe(stage);
   new IntersectionObserver(([entry])=>{stageVisible=entry.isIntersecting;if(stageVisible)schedule();}).observe(stage);
   renderer.domElement.addEventListener('webglcontextlost',e=>{
-    e.preventDefault();lost=true;stage.classList.remove('has-3d');controlsBar.hidden=true;
+    e.preventDefault();lost=true;photo.exit(false);stage.classList.remove('has-3d');controlsBar.hidden=true;
     status.textContent=text('O visor perdeu a conexão gráfica. Você ainda pode explorar as partes pela lista.','The viewer lost its graphics connection. You can still explore the parts in the list.');
   });
   renderer.domElement.addEventListener('webglcontextrestored',()=>{
